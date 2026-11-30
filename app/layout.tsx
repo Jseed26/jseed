@@ -25,8 +25,10 @@ export const viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL('https://jseedglobal.com'),
   title: 'JSeed',
   description: 'מפת היוזמות, הקהילות והעסקים. גלו ושתפו נקודות עניין סביבכם.',
+  manifest: '/manifest.json',
   openGraph: {
     title: 'JSeed',
     description: 'מפת היוזמות, הקהילות והעסקים. גלו ושתפו נקודות עניין סביבכם.',

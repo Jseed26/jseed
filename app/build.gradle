@@ -1,17 +1,17 @@
 /*
- * Copyright 2019 Google Inc.
+- Copyright 2019 Google Inc.
  *
- * Licensed under the Apache License, Version 2.0 (the "License");
- * you may not use this file except in compliance with the License.
- * You may obtain a copy of the License at
+- Licensed under the Apache License, Version 2.0 (the "License");
+- you may not use this file except in compliance with the License.
+- You may obtain a copy of the License at
  *
- *      http://www.apache.org/licenses/LICENSE-2.0
+-      http://www.apache.org/licenses/LICENSE-2.0
  *
- * Unless required by applicable law or agreed to in writing, software
- * distributed under the License is distributed on an "AS IS" BASIS,
- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
- * See the License for the specific language governing permissions and
- * limitations under the License.
+- Unless required by applicable law or agreed to in writing, software
+- distributed under the License is distributed on an "AS IS" BASIS,
+- WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- See the License for the specific language governing permissions and
+- limitations under the License.
  */
 
 import groovy.xml.MarkupBuilder
@@ -22,7 +22,7 @@ plugins {
 
 def twaManifest = [
     applicationId: 'jseed.example.com',
-    hostName: 'jseed.vercel.app', // The domain being opened in the TWA.
+    hostName: 'jseedglobal.com', // The domain being opened in the TWA.
     launchUrl: '/', // The start path for the TWA. Must be relative to the domain.
     name: 'JSeed', // The application name.
     launcherName: 'JSeed', // The name shown on the Android Launcher.
@@ -57,8 +57,8 @@ android {
         applicationId "jseed.example.com"
         minSdkVersion 24
         targetSdkVersion 36
-        versionCode 1
-        versionName "1"
+        versionCode 2
+        versionName "1.0.1"
 
         // The name for the application
         resValue "string", "appName", twaManifest.name
@@ -70,21 +70,13 @@ android {
         def launchUrl = "https://" + twaManifest.hostName + twaManifest.launchUrl
         resValue "string", "launchUrl", launchUrl
 
-        
+        // The URL the Web Manifest for the Progressive Web App that the TWA points to. This
+        // is used by Chrome OS and Meta Quest to open the Web version of the PWA instead of
+        // the TWA, as it will probably give a better user experience for non-mobile devices.
+        resValue "string", "webManifestUrl", 'https://jseedglobal.com/manifest.json'
 
-        
-            // The URL the Web Manifest for the Progressive Web App that the TWA points to. This
-            // is used by Chrome OS and Meta Quest to open the Web version of the PWA instead of
-            // the TWA, as it will probably give a better user experience for non-mobile devices.
-            resValue "string", "webManifestUrl", 'https://jseed.vercel.app/manifest.json'
-        
-
-        
-            // This is used by Meta Quest.
-            resValue "string", "fullScopeUrl", 'https://jseed.vercel.app/'
-        
-
-        
+        // This is used by Meta Quest.
+        resValue "string", "fullScopeUrl", 'https://jseedglobal.com/'
 
         // The hostname is used when building the intent-filter, so the TWA is able to
         // handle Intents to open host url of the application.
@@ -117,7 +109,7 @@ android {
 
         // This attribute sets the dark navbar divider color for the TWA. It can be either 
         // set here or in `res/values/colors.xml`. Setting in both places is an error and the 
-        //app will not compile. If not set, the divider color defaults to #000000 - black.
+        // app will not compile. If not set, the divider color defaults to #000000 - black.
         resValue "color", "navigationDividerColorDark", twaManifest.navigationDividerColorDark
 
         // Sets the color for the background used for the splash screen when launching the
@@ -147,8 +139,6 @@ android {
 
         resValue "bool", "enableSiteSettingsShortcut", twaManifest.enableSiteSettingsShortcut
         resValue "string", "orientation", twaManifest.orientation
-
-        
     }
     buildTypes {
         release {
@@ -208,6 +198,5 @@ repositories {
 dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     
-        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2'
-    
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.6.2'
 }

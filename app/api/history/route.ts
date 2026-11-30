@@ -4,12 +4,16 @@ import { auth } from "@/src/lib/auth/auth";
 export const dynamic = 'force-dynamic';
 
 // שליפת היסטוריית הצפיות של המשתמש המחובר
-export async function GET() {
+export async function GET(req: Request) {
     const session = await auth();
 
     if (!session?.user?.id) {
         return Response.json([], { status: 401 });
     }
+
+    const { searchParams } = new URL(req.url);
+    const limitParam = searchParams.get("limit");
+    const take = limitParam ? Number(limitParam) : undefined;
 
     const history = await (prisma as any).viewedPoint.findMany({
         where: {
@@ -21,7 +25,7 @@ export async function GET() {
         include: {
             point: true, // תביא לי גם את פרטי הנקודה עצמה
         },
-        take: 30, // נגביל ל-30 הנקודות האחרונות
+        ...(take && !isNaN(take) ? { take } : {}),
     });
 
     // אנחנו מחזירים רק את מערך הנקודות עצמן מתוך רשומות ההיסטוריה
@@ -62,14 +66,14 @@ export async function POST(req: Request) {
             },
         });
 
-        // 🌟 🌟 🌟 התוספת החדשה: עדכון סטטיסטיקת צפיות (Views) על הגרעין הספציפי ב-PointAnalytics 🌟 🌟 🌟
+        // 🌟 עדכון סטטיסטיקת צפיות (Views) על הגרעין הספציפי ב-PointAnalytics
         await (prisma as any).pointAnalytics.upsert({
             where: { pointId: pointId },
             update: { views: { increment: 1 } },
             create: { pointId: pointId, views: 1 }
         });
         
-        // 🌟 🌟 🌟 התוספת החדשה 2: תיעוד הפעולה ביומן המפורט (PointActionLog) 🌟 🌟 🌟
+        // 🌟 תיעוד הפעולה ביומן המפורט (PointActionLog)
         await (prisma as any).pointActionLog.create({
             data: {
                 pointId: pointId,
@@ -79,7 +83,7 @@ export async function POST(req: Request) {
             }
         });
 
-        // 🌟 🌟 🌟 התראה: מישהו צפה בנקודה שלך במפה 🌟 🌟 🌟
+        // 🌟 התראה: מישהו צפה בנקודה שלך במפה
         try {
             const point = await prisma.point.findUnique({
                 where: { id: pointId },

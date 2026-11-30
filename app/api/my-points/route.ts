@@ -1,6 +1,8 @@
 import { prisma } from "@/src/lib/prisma";
 import { auth } from "@/src/lib/auth/auth";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
     const session = await auth();
 

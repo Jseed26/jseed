@@ -210,7 +210,7 @@ export default async function AdminDashboard({
                     (cleanName !== "" && (other.name || "").trim().toLowerCase() === cleanName))
         ).length;
 
-        const allTimeViews = p.analytics?.views || p._count.viewedBy || 0;
+        const allTimeViews = Math.max(p.analytics?.views || 0, p._count.viewedBy || 0);
         const allTimeSaves = p._count.savedBy || 0;
         const allTimeShares = p.analytics?.shares || 0;
         const allTimeClicks = p.analytics?.clicks || p.linkClicks || 0;
@@ -530,7 +530,7 @@ export default async function AdminDashboard({
     const modalUserTotals = modalUser
         ? modalUser.points.reduce(
               (acc, mp) => {
-                  acc.views += mp.analytics?.views || mp._count.viewedBy || 0;
+                  acc.views += Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
                   acc.saves += mp._count.savedBy || 0;
                   acc.shares += mp.analytics?.shares || 0;
                   acc.clicks += mp.analytics?.clicks || mp.linkClicks || 0;
@@ -610,9 +610,13 @@ export default async function AdminDashboard({
 
                     <Link
                         href="/"
-                        className="text-center bg-gray-900 hover:bg-gray-800 border border-yellow-500/40 text-yellow-400 px-4 py-2 rounded-xl text-sm font-bold transition shadow-lg shrink-0"
+                        title="חזרה למפה"
+                        aria-label="חזרה למפה"
+                        className="bg-gray-900 hover:bg-gray-800 border border-yellow-500/40 text-yellow-400 p-2.5 rounded-xl transition shadow-lg shrink-0 flex items-center justify-center"
                     >
-                        🌍 חזרה למפה
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" />
+                        </svg>
                     </Link>
                 </div>
             </div>
@@ -1085,7 +1089,7 @@ export default async function AdminDashboard({
                                                                     ) : (
                                                                         <strong className="text-gray-300">{c.user?.name || "ללא שם"}</strong>
                                                                     )}{" "}
-                                                                    • {new Date(c.createdAt).toLocaleDateString("he-IL")}{" "}
+- {new Date(c.createdAt).toLocaleDateString("he-IL")}{" "}
                                                                     {new Date(c.createdAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
                                                                 </div>
                                                                 <div className="text-sm text-gray-200">{c.content}</div>
@@ -1343,7 +1347,7 @@ export default async function AdminDashboard({
                             ) : (
                                 <div className="space-y-2.5 max-h-60 overflow-y-auto custom-scrollbar pr-1">
                                     {modalUser.points.map((mp) => {
-                                        const v = mp.analytics?.views || mp._count.viewedBy || 0;
+                                        const v = Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
                                         const s = mp._count.savedBy || 0;
                                         const sh = mp.analytics?.shares || 0;
                                         const cl = mp.analytics?.clicks || mp.linkClicks || 0;

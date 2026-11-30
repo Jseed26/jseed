@@ -4,7 +4,7 @@
     "type": "BUNDLE",
     "kind": "RegularFile"
   },
-  "applicationId": "app.vercel.jseed.twa",
+  "applicationId": "jseed.example.com",
   "variantName": "release",
   "elements": [
     {

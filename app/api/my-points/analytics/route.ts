@@ -104,7 +104,7 @@ export async function GET(req: Request) {
         const nonSupportPoints = allSystemPoints.filter((p) => p.category !== "chai_support");
 
         const benchmarkPoints = nonSupportPoints.map((p) => {
-            const views = p.analytics?.views || p._count.viewedBy || 0;
+            const views = Math.max(p.analytics?.views || 0, p._count.viewedBy || 0);
             const saves = p._count.savedBy || 0;
             const interactions =
                 saves +
@@ -151,7 +151,7 @@ export async function GET(req: Request) {
         let totalGlobalParticipants = 0;
         nonSupportPoints.forEach((p) => {
             const ptsActivity =
-                (p.analytics?.views || p._count.viewedBy || 0) +
+                Math.max(p.analytics?.views || 0, p._count.viewedBy || 0) +
                 (p._count.savedBy || 0) +
                 (p.analytics?.joins || 0) +
                 (p.analytics?.shares || 0) +

@@ -1133,7 +1133,7 @@ export default function Map({
 
   const loadHistory = async () => {
     try {
-      const res = await fetch("/api/history");
+      const res = await fetch("/api/history", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setViewedIds(data.map((p: Point) => p.id));

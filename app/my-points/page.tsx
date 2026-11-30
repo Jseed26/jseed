@@ -349,11 +349,13 @@ export default function MyPointsPage() {
 
                     <button
                         onClick={() => router.push("/")}
-                        className="bg-zinc-900/80 backdrop-blur-md border border-zinc-800 text-yellow-500 px-4 py-2 rounded-xl text-sm font-bold transition-all hover:bg-zinc-800 hover:border-yellow-500/50 shadow-lg flex items-center gap-2"
-                        dir="ltr"
+                        title={t.toMap[lang]}
+                        aria-label={t.toMap[lang]}
+                        className="bg-zinc-900/80 backdrop-blur-md border border-zinc-800 text-yellow-500 p-2.5 rounded-xl transition-all hover:bg-zinc-800 hover:border-yellow-500/50 shadow-lg flex items-center justify-center"
                     >
-                        <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 19l-7-7 7-7" /></svg>
-                        {t.toMap[lang]}
+                        <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d={lang === "he" ? "M15 19l-7-7 7-7" : "M9 5l7 7-7 7"} />
+                        </svg>
                     </button>
                 </div>
 
@@ -652,7 +654,7 @@ export default function MyPointsPage() {
                                                         <div className="flex flex-wrap justify-between mt-5 bg-zinc-900 p-3.5 rounded-2xl border border-zinc-800 text-xs font-medium text-zinc-400 shadow-inner gap-2">
                                                             <span className="flex items-center gap-1.5" title={lang === "he" ? "צפיות בבועה על המפה" : "Map views"}>
                                                                 <span className="text-base">👁️</span>
-                                                                {p.analytics?.views || p._count?.viewedBy || 0} {t.views[lang]}
+                                                                {Math.max(p.analytics?.views || 0, p._count?.viewedBy || 0)} {t.views[lang]}
                                                             </span>
 
                                                             <span className="flex items-center gap-1.5" title={lang === "he" ? "שמירות" : "Saves"}>
