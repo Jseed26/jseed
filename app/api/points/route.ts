@@ -138,21 +138,20 @@ export async function GET(req: Request) {
   const category = searchParams.get("category");
 
   try {
-    // 🌟 התיקון הקריטי: אם הקטגוריה המבוקשת היא chai, נשלוף גם chai וגם chai_support
-    let baseWhere: any = {};
+    let baseWhere: any = { status: "APPROVED" };
     if (category === "chai") {
       baseWhere = {
+        status: "APPROVED",
         category: {
           in: ["chai", "chai_support"]
         }
       };
     } else if (category) {
-      baseWhere = { category };
+      baseWhere = { status: "APPROVED", category };
     }
-
     const allPoints = await prisma.point.findMany({
       where: baseWhere,
-      include: { 
+      include: {
         _count: { select: { savedBy: true, viewedBy: true } },
         analytics: true // 🌟 הוספנו את משיכת הסטטיסטיקות!
       },
@@ -163,14 +162,14 @@ export async function GET(req: Request) {
       return NextResponse.json(allPoints);
     }
 
-   if (category === "chai") {
+    if (category === "chai") {
       const exactChaiName = qRaw.toLowerCase();
       // 🌟 שולפים את יוזמת האם וגם את כל נקודות ה-chai_support שקשורות אליה או בעלות אותו שם
-      const exactChaiAndSupports = allPoints.filter(p => 
-        p.name.trim().toLowerCase() === exactChaiName || 
-        (p.category === "chai_support" && 
-         (p.name.trim().toLowerCase() === exactChaiName || 
-          allPoints.find(parent => parent.id === p.parentId)?.name.trim().toLowerCase() === exactChaiName))
+      const exactChaiAndSupports = allPoints.filter(p =>
+        p.name.trim().toLowerCase() === exactChaiName ||
+        (p.category === "chai_support" &&
+          (p.name.trim().toLowerCase() === exactChaiName ||
+            allPoints.find(parent => parent.id === p.parentId)?.name.trim().toLowerCase() === exactChaiName))
       );
       if (exactChaiAndSupports.length > 0) return NextResponse.json(exactChaiAndSupports);
     }
@@ -297,6 +296,83 @@ export async function POST(req: Request) {
     const parentId = parentIdStr && parentIdStr !== "null" ? parseInt(parentIdStr) : null;
 
     const allowComments = formData.get("allowComments") !== "false"; // ברירת מחדל: true
+    const communityIdStr = formData.get("communityId") as string;
+    let communityId = communityIdStr && communityIdStr !== "null" && communityIdStr !== ""
+      ? parseInt(communityIdStr)
+      : null;
+
+    // שליפת הרשאות המשתמש
+    const dbUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        isAdmin: true,
+        communityMemberships: {
+          select: { communityId: true, role: true },
+        },
+      },
+    });
+
+    const isSuperAdmin = Boolean(dbUser?.isAdmin);
+    const memberships = dbUser?.communityMemberships || [];
+    const authorizedCommunityIds = memberships
+      .filter((m) => m.role === "ADMIN" || m.role === "AUTHORIZED")
+      .map((m) => m.communityId);
+
+    let pointStatus: "APPROVED" | "PENDING" = "APPROVED";
+
+    if (category !== "chai_support") {
+      // בודקים אם זו הוספה על יוזמה קיימת
+      let existingInitiative = null;
+      if (category === "chai") {
+        if (parentId) {
+          existingInitiative = await prisma.point.findUnique({
+            where: { id: parentId },
+            select: { id: true, communityId: true },
+          });
+        } else if (name?.trim()) {
+          existingInitiative = await prisma.point.findFirst({
+            where: {
+              category: "chai",
+              parentId: null,
+              name: { equals: name.trim(), mode: "insensitive" },
+            },
+            select: { id: true, communityId: true },
+          });
+        }
+      }
+
+      if (existingInitiative) {
+        // משייכים אוטומטית לקהילה של היוזמה
+        if (!communityId && existingInitiative.communityId) {
+          communityId = existingInitiative.communityId;
+        }
+
+        const isAuthorizedForThis =
+          isSuperAdmin ||
+          (communityId ? authorizedCommunityIds.includes(communityId) : authorizedCommunityIds.length > 0);
+
+        // משתמש רגיל או MEMBER -> בהמתנה לאישור מנהל הקהילה
+        pointStatus = isAuthorizedForThis ? "APPROVED" : "PENDING";
+      } else {
+        // יצירת גרעין/יוזמה חדשה עצמאית — חובה להיות מורשה/מנהל בקהילה
+        if (!isSuperAdmin) {
+          if (authorizedCommunityIds.length === 0) {
+            return NextResponse.json(
+              { error: "רק חברים מורשים בקהילה יכולים ליצור גרעין חדש. יש להצטרף לקהילה עם קוד גישה." },
+              { status: 403 }
+            );
+          }
+          if (!communityId) {
+            communityId = authorizedCommunityIds[0];
+          } else if (!authorizedCommunityIds.includes(communityId)) {
+            return NextResponse.json(
+              { error: "אין לך הרשאה להוסיף גרעין בקהילה זו." },
+              { status: 403 }
+            );
+          }
+        }
+      }
+    }
 
     let final_name_he = name;
     let final_name_en = name;
@@ -381,29 +457,31 @@ export async function POST(req: Request) {
         website,
         userId: session.user.id,
         parentId: parentId,
-        allowComments, // 🌟 זו השורה שנוספה
+        allowComments,
+        communityId,
+        status: pointStatus,
       },
     });
 
     // 🌟 🌟 🌟 התוספת החדשה: עדכון סטטיסטיקת השתתפות (Joins) על יוזמת האם ותיעוד ביומן 🌟 🌟 🌟
     if (category === "chai_support" && parentId) {
-        // עדכון המונה
-        await (prisma as any).pointAnalytics.upsert({
-            where: { pointId: parentId },
-            update: { joins: { increment: 1 } },
-            create: { pointId: parentId, joins: 1 }
-        });
-        
-        // תיעוד ביומן הפעולות
-        const country = req.headers.get("x-vercel-ip-country") || "IL";
-        await (prisma as any).pointActionLog.create({
-            data: {
-                pointId: parentId,
-                action: "JOIN",
-                country: country,
-                userId: session.user.id,
-            }
-        });
+      // עדכון המונה
+      await (prisma as any).pointAnalytics.upsert({
+        where: { pointId: parentId },
+        update: { joins: { increment: 1 } },
+        create: { pointId: parentId, joins: 1 }
+      });
+
+      // תיעוד ביומן הפעולות
+      const country = req.headers.get("x-vercel-ip-country") || "IL";
+      await (prisma as any).pointActionLog.create({
+        data: {
+          pointId: parentId,
+          action: "JOIN",
+          country: country,
+          userId: session.user.id,
+        }
+      });
     }
 
     // 🌟 🌟 🌟 מנגנון שליחת התראות לכל משתתפי היוזמה (בקטגוריה chai) 🌟 🌟 🌟
@@ -517,12 +595,12 @@ export async function PUT(req: Request, context: any) {
     let isMapPicked = false;
 
     if (reqLat && reqLat !== "null" && reqLat !== "undefined") {
-        latitude = Number(reqLat);
-        isMapPicked = true;
+      latitude = Number(reqLat);
+      isMapPicked = true;
     }
     if (reqLng && reqLng !== "null" && reqLng !== "undefined") {
-        longitude = Number(reqLng);
-        isMapPicked = true;
+      longitude = Number(reqLng);
+      isMapPicked = true;
     }
 
     if (address && address !== existing.address && address !== "" && !isMapPicked) {
@@ -568,13 +646,12 @@ export async function DELETE(req: Request, context: any) {
 
   // 🌟 🌟 🌟 התוספת החדשה: הורדת סטטיסטיקת השתתפות במקרה של ביטול תמיכה 🌟 🌟 🌟
   if (existing.category === "chai_support" && existing.parentId) {
-      await (prisma as any).pointAnalytics.update({
-          where: { pointId: existing.parentId },
-          data: { joins: { decrement: 1 } }
-      });
+    await (prisma as any).pointAnalytics.update({
+      where: { pointId: existing.parentId },
+      data: { joins: { decrement: 1 } }
+    });
   }
 
-  await prisma.point.delete({ where: { id: pointId } });
 
   await prisma.point.delete({ where: { id: pointId } });
   return Response.json({ success: true });

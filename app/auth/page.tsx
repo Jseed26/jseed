@@ -4,13 +4,31 @@ import { useState, useEffect } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
-// מילון תרגומים מלא למסך ההתחברות
 const tAuth = {
     backToMap: { he: "חזרה למפה", en: "Back to Map" },
     welcome: { he: "ברוכים השבים", en: "Welcome Back" },
     createAccount: { he: "יצירת משתמש", en: "Create Account" },
     loginDesc: { he: "התחברו כדי להמשיך ל-JSeed", en: "Log in to continue to JSeed" },
     registerDesc: { he: "הצטרפו לקהילת JSeed", en: "Join the JSeed community" },
+    privateUser: { he: "משתמש פרטי", en: "Private User" },
+    communityCodeTab: { he: "כניסה עם קוד קהילה", en: "Join with Community Code" },
+    communityCodePlaceholder: { he: "קוד גישה מהקהילה / הארגון", en: "Community / Organization Access Code" },
+    communityCodeHint: {
+        he: "הקוד משייך אותך אוטומטית לקהילה ולדרגת ההרשאה שלך (מנהל / מורשה / חבר).",
+        en: "The code automatically assigns you to your community and role (Admin / Authorized / Member).",
+    },
+    privateUserHint: {
+        he: "משתמש פרטי יכול לצפות במפה, לשמור, להשתתף ביוזמות קיימות ולהגיב (בכפוף לאישור מנהל הקהילה).",
+        en: "Private users can explore, save, join existing initiatives, and comment (subject to community approval).",
+    },
+    errInvalidCode: {
+        he: "קוד הקהילה שהוזן שגוי או לא פעיל. בדוק מול מנהל הקהילה.",
+        en: "Invalid or inactive community code. Please check with your community admin.",
+    },
+    errMissingCode: {
+        he: "יש להזין קוד קהילה או לעבור ללשונית 'משתמש פרטי'.",
+        en: "Please enter a community code or switch to 'Private User'.",
+    },
     namePlaceholder: { he: "שם מלא / כינוי", en: "Full Name / Nickname" },
     emailPlaceholder: { he: "אימייל", en: "Email" },
     passPlaceholder: { he: "סיסמה", en: "Password" },
@@ -29,7 +47,6 @@ const tAuth = {
     sendReset: { he: "שלח קישור לאיפוס", en: "Send reset link" },
     close: { he: "סגירה", en: "Close" },
 
-    // כללי האתר הרשומים בהרשמה
     rulesIntro: {
         he: "הפלטפורמה שלנו מבוססת על חיבור, כבוד ותחושת שייכות. כדי לשמור על ערכים אלו, כל משתמש מתבקש לקרוא ולאשר את כללי הפרסום הבאים לפני העלאת תוכן:",
         en: "Our platform is built on connection, respect, and a sense of belonging. To maintain these values, every user is requested to read and approve the following publishing guidelines:"
@@ -66,7 +83,6 @@ const tAuth = {
     box8Link: { he: "תקנון האתר", en: "Terms of Service" },
     box8After: { he: ", ואני מסכים/ה לפעול בהתאם להם.", en: ", and I agree to comply with them." },
 
-    // שגיאות
     errName: { he: "יש להזין שם (לפחות 2 אותיות)", en: "Name must be at least 2 characters" },
     errEmail: { he: "האימייל שהוזן לא תקין", en: "Invalid email address" },
     errPass: { he: "סיסמה חייבת להיות לפחות 6 תווים", en: "Password must be at least 6 characters" },
@@ -82,6 +98,9 @@ const tAuth = {
 export default function AuthPage() {
     const [lang, setLang] = useState<"en" | "he">("he");
     const [mode, setMode] = useState<"login" | "register">("login");
+    const [accountType, setAccountType] = useState<"private" | "community">("private");
+    const [communityCode, setCommunityCode] = useState("");
+
     const [email, setEmail] = useState("");
     const [password, setPassword] = useState("");
     const [name, setName] = useState("");
@@ -102,10 +121,10 @@ export default function AuthPage() {
             const err = urlParams.get("error");
             if (err === "OAuthNotRegistered") {
                 setMode("register");
-                setError(lang === "he" 
-                    ? "החשבון לא קיים. אנא אשרו את התקנון כדי להירשם עם גוגל/גיטהאב." 
+                setError(lang === "he"
+                    ? "החשבון לא קיים. אנא אשרו את התקנון כדי להירשם עם גוגל/גיטהאב."
                     : "Account does not exist. Please accept the terms to register.");
-                
+
                 window.history.replaceState({}, document.title, window.location.pathname);
             }
         }
@@ -116,7 +135,6 @@ export default function AuthPage() {
         if (savedLang) setLang(savedLang);
     }, []);
 
-    // 🌟 הפונקציה שמשנה את השפה ושומרת אותה
     const changeLanguage = (newLang: "en" | "he") => {
         setLang(newLang);
         localStorage.setItem("jseed_lang", newLang);
@@ -135,7 +153,7 @@ export default function AuthPage() {
 
     const isTermsMissing = mode === "register" ? !(
         agreements.box1 && agreements.box2 && agreements.box3 &&
-        agreements.box4 && agreements.box5 && agreements.box6 && 
+        agreements.box4 && agreements.box5 && agreements.box6 &&
         agreements.box7 && agreements.box8
     ) : false;
 
@@ -168,6 +186,11 @@ export default function AuthPage() {
     async function handleRegister() {
         setError(null);
 
+        if (accountType === "community" && !communityCode.trim()) {
+            setError(tAuth.errMissingCode[lang]);
+            return;
+        }
+
         if (name.trim().length < 2) {
             setError(tAuth.errName[lang]);
             return;
@@ -187,7 +210,13 @@ export default function AuthPage() {
 
         const res = await fetch("/api/auth/register", {
             method: "POST",
-            body: JSON.stringify({ name, email, password }),
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                name,
+                email,
+                password,
+                communityCode: accountType === "community" ? communityCode.trim() : "",
+            }),
         });
 
         setLoading(false);
@@ -197,17 +226,20 @@ export default function AuthPage() {
             setMode("login");
             setAgreements({ box1: false, box2: false, box3: false, box4: false, box5: false, box6: false, box7: false, box8: false });
             setPassword("");
+            setCommunityCode("");
         } else {
             const data = await res.json();
             if (data.error === "user exists") {
                 setError(tAuth.errUserExists[lang]);
+            } else if (data.error === "invalid_code") {
+                setError(tAuth.errInvalidCode[lang]);
             } else {
                 setError(tAuth.errRegDetails[lang]);
             }
         }
     }
 
-async function handleLogin() {
+    async function handleLogin() {
         setError(null);
         setLoading(true);
 
@@ -231,6 +263,11 @@ async function handleLogin() {
         if (mode === "register") {
             if (isTermsMissing) return;
 
+            if (accountType === "community" && !communityCode.trim()) {
+                setError(tAuth.errMissingCode[lang]);
+                return;
+            }
+
             if (name.trim().length < 2) {
                 setError(tAuth.errName[lang]);
                 return;
@@ -238,11 +275,18 @@ async function handleLogin() {
 
             document.cookie = "jseed_terms_accepted=true; path=/; max-age=300";
             document.cookie = `jseed_desired_name=${encodeURIComponent(name.trim())}; path=/; max-age=300`;
+
+            if (accountType === "community" && communityCode.trim()) {
+                document.cookie = `jseed_community_code=${encodeURIComponent(communityCode.trim())}; path=/; max-age=300`;
+            } else {
+                document.cookie = "jseed_community_code=; path=/; max-age=0";
+            }
         } else {
             document.cookie = "jseed_terms_accepted=; path=/; max-age=0";
             document.cookie = "jseed_desired_name=; path=/; max-age=0";
+            document.cookie = "jseed_community_code=; path=/; max-age=0";
         }
-        
+
         signIn(provider, { callbackUrl: "/" });
     }
 
@@ -296,28 +340,27 @@ async function handleLogin() {
 
                 <div className="absolute top-0 left-1/2 -translate-x-1/2 w-32 h-1 bg-yellow-500 opacity-50 blur-[10px]"></div>
 
-                {/* 🌟 בורר השפות שנוסף מעל לכותרת */}
                 <div className="flex justify-center mb-2" dir="ltr">
-                  <div className="bg-gray-900 border border-gray-700 p-1 rounded-full flex gap-1 shadow-lg">
-                    <button
-                      type="button"
-                      onClick={() => changeLanguage("en")}
-                      className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
-                        lang === "en" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                      }`}
-                    >
-                      English
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => changeLanguage("he")}
-                      className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
-                        lang === "he" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                      }`}
-                    >
-                      עברית
-                    </button>
-                  </div>
+                    <div className="bg-gray-900 border border-gray-700 p-1 rounded-full flex gap-1 shadow-lg">
+                        <button
+                            type="button"
+                            onClick={() => changeLanguage("en")}
+                            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+                                lang === "en" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                            }`}
+                        >
+                            English
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => changeLanguage("he")}
+                            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+                                lang === "he" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                            }`}
+                        >
+                            עברית
+                        </button>
+                    </div>
                 </div>
 
                 <div className="text-center space-y-1">
@@ -329,6 +372,46 @@ async function handleLogin() {
                     </p>
                 </div>
 
+                {/* 🌟 הפרדה בהרשמה: משתמש פרטי / כניסה עם קוד קהילה */}
+                {mode === "register" && (
+                    <div className="space-y-2.5">
+                        <div className="grid grid-cols-2 gap-1.5 bg-[#111] border border-gray-800 p-1 rounded-xl">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setAccountType("private");
+                                    setError(null);
+                                }}
+                                className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                                    accountType === "private"
+                                        ? "bg-yellow-500 text-black shadow-md"
+                                        : "text-gray-400 hover:text-white"
+                                }`}
+                            >
+                                👤 {tAuth.privateUser[lang]}
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setAccountType("community");
+                                    setError(null);
+                                }}
+                                className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
+                                    accountType === "community"
+                                        ? "bg-yellow-500 text-black shadow-md"
+                                        : "text-gray-400 hover:text-white"
+                                }`}
+                            >
+                                🔑 {tAuth.communityCodeTab[lang]}
+                            </button>
+                        </div>
+
+                        <p className="text-[11px] text-gray-400 text-center leading-relaxed px-1">
+                            {accountType === "community" ? tAuth.communityCodeHint[lang] : tAuth.privateUserHint[lang]}
+                        </p>
+                    </div>
+                )}
+
                 {error && (
                     <div className="bg-red-950/50 border border-red-500 text-red-200 text-sm p-3 rounded-lg text-center transition-all">
                         {error}
@@ -336,6 +419,16 @@ async function handleLogin() {
                 )}
 
                 <div className="flex flex-col gap-3">
+                    {mode === "register" && accountType === "community" && (
+                        <input
+                            placeholder={tAuth.communityCodePlaceholder[lang]}
+                            type="text"
+                            value={communityCode}
+                            className="p-3 w-full bg-[#111] border-2 border-yellow-500/60 rounded-lg text-yellow-300 placeholder-gray-500 focus:outline-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-400 transition-all text-sm font-bold tracking-wider"
+                            onChange={(e) => setCommunityCode(e.target.value)}
+                        />
+                    )}
+
                     {mode === "register" && (
                         <input
                             placeholder={tAuth.namePlaceholder[lang]}

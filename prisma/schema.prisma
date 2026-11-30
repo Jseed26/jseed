@@ -1,12 +1,24 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
   previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
   extensions = [vector]
+}
+
+enum CommunityRole {
+  ADMIN
+  AUTHORIZED
+  MEMBER
+}
+
+enum ContentStatus {
+  APPROVED
+  PENDING
+  REJECTED
 }
 
 model User {
@@ -17,51 +29,83 @@ model User {
   image         String?
   emailVerified DateTime?
 
-  isAdmin       Boolean   @default(false)
-  timeSpentMins Int       @default(0)
-  updatedAt     DateTime  @default(now()) @updatedAt
-  accounts      Account[]
-  sessions      Session[]
-  points        Point[]
-  viewedPoints  ViewedPoint[]
-  savedPoints   SavedPoint[]
-  notifications Notification[]
-  platform      String?   @default("WEB")
-  country       String?
-  comments Comment[]
+  isAdmin              Boolean           @default(false)
+  timeSpentMins        Int               @default(0)
+  updatedAt            DateTime          @default(now()) @updatedAt
+  accounts             Account[]
+  sessions             Session[]
+  points               Point[]
+  viewedPoints         ViewedPoint[]
+  savedPoints          SavedPoint[]
+  notifications        Notification[]
+  platform             String?           @default("WEB")
+  country              String?
+  comments             Comment[]
+  communityMemberships CommunityMember[]
 }
 
+model Community {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique
+  name_en     String?
+  description String?
+  isPublic    Boolean  @default(true) // true = גלוי לכולם במפה, false = רק לחברי הקהילה
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-// מודל הנתונים הסטטיסטיים הכללי (סיכום המונים לטעינה מהירה)
+  members     CommunityMember[]
+  inviteCodes CommunityInviteCode[]
+  points      Point[]
+}
+
+model CommunityMember {
+  id          Int           @id @default(autoincrement())
+  userId      String
+  communityId Int
+  role        CommunityRole @default(MEMBER)
+  joinedAt    DateTime      @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, communityId])
+}
+
+model CommunityInviteCode {
+  id          Int           @id @default(autoincrement())
+  code        String        @unique
+  role        CommunityRole
+  isActive    Boolean       @default(true)
+  communityId Int
+  createdAt   DateTime      @default(now())
+
+  community Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+}
+
 model PointAnalytics {
-  id        Int      @id @default(autoincrement())
-  pointId   Int      @unique
-  point     Point    @relation(fields: [pointId], references: [id], onDelete: Cascade)
-  
-  views     Int      @default(0) // כמה פעמים פתחו את הבועה של הגרעין הזה
-  clicks    Int      @default(0) // כמה פעמים לחצו על כפתור "למעבר לאתר" בגרעין הזה
-  joins     Int      @default(0) // כמה פעמים משתמשים לחצו על השתתפות מהירה (לחיצת הידיים)
-  shares    Int      @default(0)
-  aiInsight String?
+  id          Int       @id @default(autoincrement())
+  pointId     Int       @unique
+  point       Point     @relation(fields: [pointId], references: [id], onDelete: Cascade)
+  views       Int       @default(0)
+  clicks      Int       @default(0)
+  joins       Int       @default(0)
+  shares      Int       @default(0)
+  aiInsight   String?
   aiInsightAt DateTime?
-  updatedAt DateTime @updatedAt
+  updatedAt   DateTime  @updatedAt
 }
 
-// 🌟 המודל החדש: יומן פעולות שמאפשר פילוח לפי זמן, משתמש, ומדינה 🌟
 model PointActionLog {
   id        Int      @id @default(autoincrement())
   pointId   Int
   point     Point    @relation(fields: [pointId], references: [id], onDelete: Cascade)
-  
-  action    String   // סוג הפעולה: "VIEW", "CLICK", "JOIN", "SAVE"
-  country   String?  // קוד המדינה (למשל "IL", "US") כדי לפלח מאיפה הפעולה
-  userId    String?  // אם הפעולה בוצעה על ידי משתמש מחובר (רשות)
-  
-  createdAt DateTime @default(now()) // הזמן שבו הפעולה התבצעה - מאפשר חיתוך לפי חודשים/ימים/שבועות
-  
-  @@index([pointId, action]) // אינדקס לשיפור מהירות השליפה לפי סוג פעולה לגרעין מסוים
-}
+  action    String
+  country   String?
+  userId    String?
+  createdAt DateTime @default(now())
 
+  @@index([pointId, action])
+}
 
 model Account {
   id                String  @id @default(cuid())
@@ -69,11 +113,9 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-
   refresh_token     String?
   access_token      String?
   expires_at        Int?
-
   token_type        String?
   scope             String?
   id_token          String?
@@ -101,36 +143,39 @@ model VerificationToken {
 }
 
 model Point {
-  id             Int      @id @default(autoincrement())
+  id             Int                           @id @default(autoincrement())
   name           String
-  name_en        String?  // 🌟 חדש: שם הגרעין באנגלית
+  name_en        String?
   category       String
   latitude       Float
   longitude      Float
-  createdAt      DateTime @default(now())
+  createdAt      DateTime                      @default(now())
   description    String?
-  description_en String?  // 🌟 חדש: תיאור הגרעין באנגלית
+  description_en String?
   address        String?
   website        String?
   imageUrl       String?
-  imageUrls      String[] @default([])
+  imageUrls      String[]                      @default([])
   userId         String?
-  linkClicks     Int      @default(0)
-  user           User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  linkClicks     Int                           @default(0)
+  user           User?                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   viewedBy       ViewedPoint[]
   savedBy        SavedPoint[]
-  // 🌟 העמודה החדשה: שומרת את 384 המספרים של ה-AI
   embedding      Unsupported("vector(384)")?
   parentId       Int?
-  parent         Point?   @relation("PointToPoint", fields: [parentId], references: [id], onDelete: SetNull)
-  children       Point[]  @relation("PointToPoint")
-  // 🌟 העמודה החדשה שלנו למוח ה-AI המורחב! 🌟
+  parent         Point?                        @relation("PointToPoint", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Point[]                       @relation("PointToPoint")
   aiMetadata     Json?
-  comments Comment[]
-  analytics PointAnalytics?
+  comments       Comment[]
+  analytics      PointAnalytics?
   actionLogs     PointActionLog[]
-  allowComments  Boolean  @default(true)
+  allowComments  Boolean                       @default(true)
   budget         Int?
+
+  // שיוך לקהילה (אופציונלי — גרעינים קיימים נשארים בלי קהילה עד שמשייכים)
+  communityId Int?
+  community   Community? @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  status      ContentStatus @default(APPROVED)
 }
 
 model ViewedPoint {
@@ -142,28 +187,28 @@ model ViewedPoint {
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   point Point @relation(fields: [pointId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, pointId]) 
+  @@unique([userId, pointId])
 }
 
 model SavedPoint {
-  id       Int      @id @default(autoincrement())
-  userId   String
-  pointId  Int
-  savedAt  DateTime @default(now())
+  id      Int      @id @default(autoincrement())
+  userId  String
+  pointId Int
+  savedAt DateTime @default(now())
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   point Point @relation(fields: [pointId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, pointId]) 
+  @@unique([userId, pointId])
 }
 
 model Notification {
   id        Int      @id @default(autoincrement())
-  userId    String   
+  userId    String
   message   String
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
-  pointId        Int?
+  pointId   Int?
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
@@ -176,7 +221,6 @@ model Visitor {
   country       String?
 }
 
-// 🌟 המודל החדש לאיפוס סיסמה!
 model PasswordResetToken {
   id      String   @id @default(cuid())
   email   String
@@ -190,10 +234,11 @@ model Comment {
   id        Int      @id @default(autoincrement())
   content   String
   createdAt DateTime @default(now())
-  
-  pointId   Int
-  point     Point    @relation(fields: [pointId], references: [id], onDelete: Cascade)
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pointId Int
+  point   Point  @relation(fields: [pointId], references: [id], onDelete: Cascade)
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status      ContentStatus @default(APPROVED)
 }

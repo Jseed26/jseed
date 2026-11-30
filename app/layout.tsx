@@ -65,7 +65,6 @@ export default function RootLayout({
           {children}
           <InstallPrompt />
           {/* <SecurityShield /> */}
-          //צריך להחזיר כשאני מסיימת
           <Analytics />
         </Providers>
       </body>

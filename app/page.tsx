@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { useState, useEffect } from "react";
 import { PointCategory } from "@/src/types/point";
 import Image from "next/image";
-import { Search, X } from "lucide-react";
+import { Search, X, ChevronDown, ChevronUp, KeyRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import MapLightbox from "@/src/components/MapLightbox";
@@ -28,12 +28,27 @@ const t = {
   addNewInitiative: { he: "הוסף יוזמה חדשה", en: "Add a new initiative" },
   allChai: { he: "כל היוזמות", en: "All Initiatives" },
   noInitiatives: { he: "אין יוזמות כרגע", en: "No initiatives yet" },
+  generalInitiatives: { he: "יוזמות כלליות", en: "General Initiatives" },
+  joinWithCode: { he: "הצטרפות לקהילה עם קוד", en: "Join community with code" },
+  enterCodePlaceholder: { he: "הזן קוד גישה...", en: "Enter access code..." },
+  joinBtn: { he: "הצטרף", en: "Join" },
+  joining: { he: "מתחבר...", en: "Joining..." },
+  joinedSuccess: { he: "הצטרפת בהצלחה לקהילה:", en: "Successfully joined community:" },
 };
 
 type InitiativeWithCount = {
   name: string;
   name_en?: string;
   count: number;
+  communityId?: number | null;
+};
+
+type CommunityWithInitiatives = {
+  id: number;
+  name: string;
+  name_en?: string | null;
+  myRole: string | null;
+  initiatives: { id: number; name: string; name_en?: string | null }[];
 };
 
 export default function Home() {
@@ -54,42 +69,54 @@ export default function Home() {
   const [activeCategory, setActiveCategory] = useState<PointCategory | null>(null);
   const [isCompassMode, setCompassMode] = useState(false);
 
-  // 🌟 הפרדה: searchInput זה מה שמקלידים, searchQuery נשלח לשרת רק בלחיצה על Enter / Search!
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
   const [toast, setToast] = useState<string | null>(null);
 
   const router = useRouter();
   const { data: session, status } = useSession();
-
   const isLoggedIn = status === "authenticated";
 
   const [isChaiMenuOpen, setIsChaiMenuOpen] = useState(false);
-
   const [chaiInitiatives, setChaiInitiatives] = useState<InitiativeWithCount[]>([]);
+  const [communities, setCommunities] = useState<CommunityWithInitiatives[]>([]);
+  const [expandedCommunityId, setExpandedCommunityId] = useState<number | null>(null);
+
+  const [isJoinModalOpen, setIsJoinModalOpen] = useState(false);
+  const [inviteCode, setInviteCode] = useState("");
+  const [joinLoading, setJoinLoading] = useState(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   const fetchChaiInitiatives = async () => {
     try {
-      const res = await fetch("/api/points");
-      const allData = await res.json();
+      const [pointsRes, commRes] = await Promise.all([
+        fetch("/api/points", { cache: "no-store" }),
+        fetch("/api/communities", { cache: "no-store" }),
+      ]);
+
+      const allData = await pointsRes.json();
+      const commData = commRes.ok ? await commRes.json() : [];
+
+      if (Array.isArray(commData)) {
+        setCommunities(commData);
+      }
 
       if (Array.isArray(allData)) {
         const data = allData.filter((p: any) => p.category === "chai" || p.category === "chai_support");
 
         const counts: Record<string, number> = {};
         const parentMap: Record<number, string> = {};
-        const nameEnMap: Record<string, string> = {}; // 🌟 מילון לשמירת השמות באנגלית
+        const nameEnMap: Record<string, string> = {};
+        const communityMap: Record<string, number | null> = {};
 
         data.forEach((p: any) => {
           if (p.category === "chai" && p.name) {
             const cleanName = p.name.trim();
             parentMap[p.id] = cleanName;
-
-            // שומרים את השם באנגלית אם קיים
             if (p.name_en) nameEnMap[cleanName] = p.name_en.trim();
+            if (p.communityId) communityMap[cleanName] = p.communityId;
 
             if (!counts[cleanName]) counts[cleanName] = 0;
             counts[cleanName] += 1;
@@ -106,16 +133,47 @@ export default function Home() {
           }
         });
 
-        const mappedInitiatives = Object.keys(counts).map(name => ({
+        const mappedInitiatives = Object.keys(counts).map((name) => ({
           name,
-          name_en: nameEnMap[name] || name, // 🌟 משדכים את השם באנגלית
-          count: counts[name]
+          name_en: nameEnMap[name] || name,
+          count: counts[name],
+          communityId: communityMap[name] || null,
         }));
 
         setChaiInitiatives(mappedInitiatives);
       }
     } catch (err) {
       console.error("Failed to fetch initiatives", err);
+    }
+  };
+
+  const handleJoinCommunity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteCode.trim()) return;
+    setJoinLoading(true);
+    setJoinError(null);
+
+    try {
+      const res = await fetch("/api/communities/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: inviteCode.trim() }),
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setJoinError(data.error || "שגיאה בקוד");
+      } else {
+        setIsJoinModalOpen(false);
+        setInviteCode("");
+        setToast(`${t.joinedSuccess[lang]} ${data.community?.name || ""}`);
+        setTimeout(() => setToast(null), 3000);
+        fetchChaiInitiatives();
+      }
+    } catch {
+      setJoinError("שגיאת תקשורת");
+    } finally {
+      setJoinLoading(false);
     }
   };
 
@@ -164,6 +222,13 @@ export default function Home() {
     { key: "chai", label: t.chai[lang] },
   ];
 
+  const generalInitiatives = chaiInitiatives.filter((init) => !init.communityId);
+
+  const getCountForName = (name: string) => {
+    const found = chaiInitiatives.find((i) => i.name.trim() === name.trim());
+    return found ? found.count : 1;
+  };
+
   return (
     <main className="h-[100dvh] w-full bg-black text-white flex flex-col overflow-hidden fixed inset-0">
 
@@ -172,7 +237,6 @@ export default function Home() {
 
         <div className="absolute top-3 w-full flex justify-between items-center px-6 z-[9999] pointer-events-none" dir="ltr">
 
-          {/* כפתור הוספת גרעין וכפתור זכוכית מגדלת בצד שמאל למעלה */}
           <div className="flex items-center gap-3 pointer-events-auto">
             <button
               className="flex items-center justify-center p-1 transition-all hover:scale-110 drop-shadow-lg"
@@ -192,7 +256,6 @@ export default function Home() {
               />
             </button>
 
-            {/* 🌟 כפתור זכוכית המגדלת בצבע זהב */}
             <button
               className="flex items-center justify-center p-1.5 transition-all hover:scale-110 drop-shadow-lg bg-yellow-500/10 border border-yellow-500/50 rounded-full text-yellow-400"
               title="חיפוש חכם"
@@ -240,13 +303,12 @@ export default function Home() {
           className="relative z-40"
         />
 
-        {/* 🌟 שורת החיפוש החכמה שנשלחת רק בלחיצה על Enter או Search בנייד */}
         {isSearchOpen && (
           <div className="w-11/12 max-w-md px-4 mt-1 transition-all animate-fadeIn relative z-[10000]">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                setActiveCategory(null); // מבטל סינון קטגוריה כדי לחפש בכל המפה
+                setActiveCategory(null);
                 setSearchQuery(searchInput.trim());
                 if (document.activeElement instanceof HTMLElement) {
                   document.activeElement.blur();
@@ -299,6 +361,7 @@ export default function Home() {
         </div>
       )}
 
+  {/* ================= MAP ================= */}
       <div className="flex-1 min-h-0 w-full px-2 relative">
         <Map
           activeCategory={activeCategory}
@@ -309,7 +372,6 @@ export default function Home() {
           lang={lang}
         />
       </div>
-
       {/* ================= תפריט קטגוריות תחתון ================= */}
       <div className="shrink-0 w-full flex justify-evenly sm:justify-center items-end px-1 sm:px-0 sm:gap-8 pt-3 pb-5 sm:pb-3 relative z-[1000] bg-black safe-area-bottom">
         {categories.map((cat) => {
@@ -329,7 +391,7 @@ export default function Home() {
                     }}
                   />
 
-                  <div className="absolute bottom-[110%] -right-2 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-56 bg-gray-900 border-2 border-yellow-500 rounded-xl shadow-[0_0_20px_rgba(251,191,36,0.3)] z-[1200] flex flex-col overflow-hidden max-h-72" dir={lang === "he" ? "rtl" : "ltr"}>
+                  <div className="absolute bottom-[110%] -right-2 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-64 bg-gray-900 border-2 border-yellow-500 rounded-xl shadow-[0_0_20px_rgba(251,191,36,0.3)] z-[1200] flex flex-col overflow-hidden max-h-80" dir={lang === "he" ? "rtl" : "ltr"}>
                     <button
                       onClick={() => {
                         setActiveCategory("chai");
@@ -357,33 +419,112 @@ export default function Home() {
                     </button>
 
                     <div className="overflow-y-auto custom-scrollbar flex-1">
-                      {chaiInitiatives.map((init, idx) => (
-                        <button
-                          key={idx}
-                          onClick={() => {
-                            setActiveCategory("chai");
-                            setSearchInput(init.name);
-                            setSearchQuery(init.name);
-                            setIsChaiMenuOpen(false);
-                          }}
-                          className={`w-full p-3 text-sm text-gray-300 hover:text-white hover:bg-gray-800 border-b border-gray-800/50 transition flex justify-between items-center text-${lang === "he" ? "right" : "left"}`}
-                        >
-                          <div className="flex items-center gap-2 overflow-hidden w-full">
-                            <span className="truncate">
-                              {lang === "he" ? init.name : (init.name_en || init.name)}
-                            </span>                            <span className="text-[10px] font-bold text-gray-300 bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
-                              {init.count}
-                            </span>
+                      {communities.map((comm) => {
+                        const isExpanded = expandedCommunityId === comm.id;
+                        return (
+                          <div key={comm.id} className="border-b border-gray-800">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedCommunityId(isExpanded ? null : comm.id)}
+                              className="w-full p-3 text-sm font-bold text-yellow-300 bg-gray-800/40 hover:bg-gray-800 transition flex justify-between items-center"
+                            >
+                              <span className="truncate">
+                                🏘️ {lang === "he" ? comm.name : (comm.name_en || comm.name)}
+                              </span>
+                              <span className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[10px] bg-gray-700 text-gray-300 px-1.5 py-0.5 rounded-full">
+                                  {comm.initiatives.length}
+                                </span>
+                                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                              </span>
+                            </button>
+
+                            {isExpanded && (
+                              <div className="bg-black/40">
+                                {comm.initiatives.length === 0 ? (
+                                  <div className="px-5 py-2.5 text-xs text-gray-500">
+                                    {t.noInitiatives[lang]}
+                                  </div>
+                                ) : (
+                                  comm.initiatives.map((init) => (
+                                    <button
+                                      key={init.id}
+                                      onClick={() => {
+                                        setActiveCategory("chai");
+                                        setSearchInput(init.name);
+                                        setSearchQuery(init.name);
+                                        setIsChaiMenuOpen(false);
+                                      }}
+                                      className={`w-full px-5 py-2.5 text-xs text-gray-300 hover:text-white hover:bg-gray-800/80 border-t border-gray-800/50 transition flex justify-between items-center text-${lang === "he" ? "right" : "left"}`}
+                                    >
+                                      <span className="truncate">
+                                        {lang === "he" ? init.name : (init.name_en || init.name)}
+                                      </span>
+                                      <span className="flex items-center gap-1 shrink-0">
+                                        <span className="text-[10px] font-bold text-gray-300 bg-gray-800 px-1.5 py-0.5 rounded-full">
+                                          {getCountForName(init.name)}
+                                        </span>
+                                        {searchQuery === init.name && <span className="text-yellow-500 text-xs">✓</span>}
+                                      </span>
+                                    </button>
+                                  ))
+                                )}
+                              </div>
+                            )}
                           </div>
-                          {searchQuery === init.name && <span className="text-yellow-500 text-xs mx-2 shrink-0">✓</span>}
-                        </button>
-                      ))}
-                      {chaiInitiatives.length === 0 && (
+                        );
+                      })}
+
+                      {generalInitiatives.length > 0 && (
+                        <div>
+                          {communities.length > 0 && (
+                            <div className="px-3 py-1.5 text-[11px] font-bold text-gray-500 bg-black/30">
+                              {t.generalInitiatives[lang]}
+                            </div>
+                          )}
+                          {generalInitiatives.map((init, idx) => (
+                            <button
+                              key={idx}
+                              onClick={() => {
+                                setActiveCategory("chai");
+                                setSearchInput(init.name);
+                                setSearchQuery(init.name);
+                                setIsChaiMenuOpen(false);
+                              }}
+                              className={`w-full p-3 text-sm text-gray-300 hover:text-white hover:bg-gray-800 border-b border-gray-800/50 transition flex justify-between items-center text-${lang === "he" ? "right" : "left"}`}
+                            >
+                              <div className="flex items-center gap-2 overflow-hidden w-full">
+                                <span className="truncate">
+                                  {lang === "he" ? init.name : (init.name_en || init.name)}
+                                </span>
+                                <span className="text-[10px] font-bold text-gray-300 bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
+                                  {init.count}
+                                </span>
+                              </div>
+                              {searchQuery === init.name && <span className="text-yellow-500 text-xs mx-2 shrink-0">✓</span>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {communities.length === 0 && generalInitiatives.length === 0 && (
                         <div className="p-4 text-xs text-gray-400 text-center bg-gray-800/30">
                           {t.noInitiatives[lang]}
                         </div>
                       )}
                     </div>
+
+                    <button
+                      onClick={() => {
+                        setIsChaiMenuOpen(false);
+                        setJoinError(null);
+                        setIsJoinModalOpen(true);
+                      }}
+                      className="p-2.5 text-xs font-bold text-yellow-400 bg-yellow-500/10 hover:bg-yellow-500/20 border-t border-yellow-500/30 transition flex items-center justify-center gap-1.5"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" />
+                      {t.joinWithCode[lang]}
+                    </button>
                   </div>
                 </>
               )}
@@ -397,7 +538,7 @@ export default function Home() {
                       setSearchQuery("");
                       setIsChaiMenuOpen(false);
                     } else {
-                      if (chaiInitiatives.length === 0) fetchChaiInitiatives();
+                      fetchChaiInitiatives();
                       setActiveCategory("chai");
                       setIsChaiMenuOpen(true);
                     }
@@ -430,6 +571,51 @@ export default function Home() {
           );
         })}
       </div>
+
+      {/* ================= מודאל הצטרפות לקהילה עם קוד ================= */}
+      {isJoinModalOpen && (
+        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-[99999] flex items-center justify-center p-4" dir={lang === "he" ? "rtl" : "ltr"}>
+          <div className="bg-gray-900 border border-yellow-500/50 rounded-2xl p-6 w-full max-w-sm shadow-2xl space-y-4">
+            <div className="flex justify-between items-center">
+              <h3 className="text-base font-bold text-yellow-400 flex items-center gap-2">
+                <KeyRound className="w-4 h-4" />
+                {t.joinWithCode[lang]}
+              </h3>
+              <button onClick={() => setIsJoinModalOpen(false)} className="text-gray-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleJoinCommunity} className="space-y-3">
+              <input
+                type="text"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder={t.enterCodePlaceholder[lang]}
+                className="w-full bg-black border border-gray-700 focus:border-yellow-500 rounded-xl px-4 py-2.5 text-sm text-white outline-none"
+                autoFocus
+              />
+              {joinError && <p className="text-xs text-red-400 font-bold">{joinError}</p>}
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsJoinModalOpen(false)}
+                  className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-300 py-2.5 rounded-xl text-sm font-bold transition"
+                >
+                  {t.cancel[lang]}
+                </button>
+                <button
+                  type="submit"
+                  disabled={joinLoading}
+                  className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-black py-2.5 rounded-xl text-sm font-bold transition disabled:opacity-50"
+                >
+                  {joinLoading ? t.joining[lang] : t.joinBtn[lang]}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       <MapLightbox />
     </main>

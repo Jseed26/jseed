@@ -3,6 +3,7 @@ import { auth } from "@/src/lib/auth/auth";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
+import AdminCommunitiesSection from "@/src/components/AdminCommunitiesSection";
 
 export const dynamic = "force-dynamic";
 
@@ -343,8 +344,8 @@ export default async function AdminDashboard({
             grandTotalInteractions > 0
                 ? Math.round((item.totalInteractions / grandTotalInteractions) * 100)
                 : totalPointsCount > 0
-                ? Math.round((item.pointsCount / totalPointsCount) * 100)
-                : 0;
+                    ? Math.round((item.pointsCount / totalPointsCount) * 100)
+                    : 0;
 
         return { ...item, meta: CATEGORY_META[k], uniqueUsers: item.uniqueUsersSet.size, percentage };
     });
@@ -419,12 +420,12 @@ export default async function AdminDashboard({
             ...(shouldFetchAllUsers ? {} : userDateFilter),
             ...(userSearchQuery
                 ? {
-                      OR: [
-                          { name: { contains: userSearchQuery, mode: "insensitive" } },
-                          { email: { contains: userSearchQuery, mode: "insensitive" } },
-                          { country: { contains: userSearchQuery, mode: "insensitive" } },
-                      ],
-                  }
+                    OR: [
+                        { name: { contains: userSearchQuery, mode: "insensitive" } },
+                        { email: { contains: userSearchQuery, mode: "insensitive" } },
+                        { country: { contains: userSearchQuery, mode: "insensitive" } },
+                    ],
+                }
                 : {}),
         },
         select: {
@@ -479,16 +480,16 @@ export default async function AdminDashboard({
     const displayedAdminPoints = isFilteringPoints
         ? filteredAdminPoints.slice(0, 40)
         : [...enrichedPoints]
-              .filter((p) => p.category !== "chai_support")
-              .sort(
-                  (a, b) =>
-                      b.allTimeSaves * 2 +
-                      b.allTimeShares * 2 +
-                      b.allTimeClicks +
-                      b.allTimeViews -
-                      (a.allTimeSaves * 2 + a.allTimeShares * 2 + a.allTimeClicks + a.allTimeViews)
-              )
-              .slice(0, 6);
+            .filter((p) => p.category !== "chai_support")
+            .sort(
+                (a, b) =>
+                    b.allTimeSaves * 2 +
+                    b.allTimeShares * 2 +
+                    b.allTimeClicks +
+                    b.allTimeViews -
+                    (a.allTimeSaves * 2 + a.allTimeShares * 2 + a.allTimeClicks + a.allTimeViews)
+            )
+            .slice(0, 6);
 
     // ================= Server Actions =================
     async function deletePointAction(formData: FormData) {
@@ -529,16 +530,16 @@ export default async function AdminDashboard({
     // חישובי סיכום עבור המשתמש שבמודאל
     const modalUserTotals = modalUser
         ? modalUser.points.reduce(
-              (acc, mp) => {
-                  acc.views += Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
-                  acc.saves += mp._count.savedBy || 0;
-                  acc.shares += mp.analytics?.shares || 0;
-                  acc.clicks += mp.analytics?.clicks || mp.linkClicks || 0;
-                  acc.joins += mp.analytics?.joins || 0;
-                  return acc;
-              },
-              { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0 }
-          )
+            (acc, mp) => {
+                acc.views += Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
+                acc.saves += mp._count.savedBy || 0;
+                acc.shares += mp.analytics?.shares || 0;
+                acc.clicks += mp.analytics?.clicks || mp.linkClicks || 0;
+                acc.joins += mp.analytics?.joins || 0;
+                return acc;
+            },
+            { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0 }
+        )
         : null;
 
     return (
@@ -584,25 +585,22 @@ export default async function AdminDashboard({
                     <div className="flex bg-black/60 border border-gray-800 rounded-xl p-1 justify-between shadow-inner overflow-x-auto shrink-0">
                         <Link
                             href={buildUrl({ rangeType: "week", offset: 0 })}
-                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${
-                                rangeType === "week" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                            }`}
+                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${rangeType === "week" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                                }`}
                         >
                             שבוע
                         </Link>
                         <Link
                             href={buildUrl({ rangeType: "month", offset: 0 })}
-                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${
-                                rangeType === "month" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                            }`}
+                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${rangeType === "month" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                                }`}
                         >
                             חודש
                         </Link>
                         <Link
                             href={buildUrl({ rangeType: "year", offset: 0 })}
-                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${
-                                rangeType === "year" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                            }`}
+                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${rangeType === "year" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                                }`}
                         >
                             שנה
                         </Link>
@@ -661,6 +659,10 @@ export default async function AdminDashboard({
                         </div>
                     </div>
                 </div>
+
+
+                <AdminCommunitiesSection />
+
 
                 {/* 🌟 שורה 1: מדדי ליבה מרכזיים (בתקופה הנבחרת) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -858,45 +860,40 @@ export default async function AdminDashboard({
                             <Link
                                 href={buildUrl({ sort: "views" }, "#seed-explorer")}
                                 scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                                    sortMode === "views" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                }`}
+                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "views" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
+                                    }`}
                             >
                                 👀 הכי נצפים
                             </Link>
                             <Link
                                 href={buildUrl({ sort: "saved" }, "#seed-explorer")}
                                 scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                                    sortMode === "saved" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                }`}
+                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "saved" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
+                                    }`}
                             >
                                 🌟 הכי שמורים
                             </Link>
                             <Link
                                 href={buildUrl({ sort: "shares" }, "#seed-explorer")}
                                 scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                                    sortMode === "shares" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                }`}
+                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "shares" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
+                                    }`}
                             >
                                 📤 הכי משותפים
                             </Link>
                             <Link
                                 href={buildUrl({ sort: "clicks" }, "#seed-explorer")}
                                 scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                                    sortMode === "clicks" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                }`}
+                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "clicks" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
+                                    }`}
                             >
                                 🔗 כניסות לאתר
                             </Link>
                             <Link
                                 href={buildUrl({ sort: "recent" }, "#seed-explorer")}
                                 scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
-                                    sortMode === "recent" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                }`}
+                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "recent" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
+                                    }`}
                             >
                                 🆕 אחרונים
                             </Link>
@@ -1042,7 +1039,7 @@ export default async function AdminDashboard({
                                                 </div>
 
                                                 <div className="flex flex-wrap items-center gap-2">
-                                                   <Link
+                                                    <Link
                                                         href={`/my-points/analytics?pointId=${p.id}&from=admin`}
                                                         className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
                                                     >
@@ -1089,7 +1086,7 @@ export default async function AdminDashboard({
                                                                     ) : (
                                                                         <strong className="text-gray-300">{c.user?.name || "ללא שם"}</strong>
                                                                     )}{" "}
-- {new Date(c.createdAt).toLocaleDateString("he-IL")}{" "}
+                                                                    - {new Date(c.createdAt).toLocaleDateString("he-IL")}{" "}
                                                                     {new Date(c.createdAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
                                                                 </div>
                                                                 <div className="text-sm text-gray-200">{c.content}</div>
@@ -1134,18 +1131,16 @@ export default async function AdminDashboard({
                             <Link
                                 href={buildUrl({ userScope: "period" }, "#users-section")}
                                 scroll={false}
-                                className={`px-3 py-1.5 rounded-lg transition ${
-                                    !shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
-                                }`}
+                                className={`px-3 py-1.5 rounded-lg transition ${!shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
+                                    }`}
                             >
                                 פעילים בתקופה
                             </Link>
                             <Link
                                 href={buildUrl({ userScope: "all" }, "#users-section")}
                                 scroll={false}
-                                className={`px-3 py-1.5 rounded-lg transition ${
-                                    shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
-                                }`}
+                                className={`px-3 py-1.5 rounded-lg transition ${shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
+                                    }`}
                             >
                                 כל הרשומים ({totalAllTimeUsers})
                             </Link>

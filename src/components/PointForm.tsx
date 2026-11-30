@@ -12,6 +12,7 @@ type FormState = {
     existingImages: string[];
     category: string;
     parentId?: number | null;
+    communityId?: number | null;
     allowComments: boolean;
 };
 
@@ -22,6 +23,7 @@ type Props = {
         lng?: number;
         existingImages?: string[];
         parentId?: number | null;
+        communityId?: number | null;
     };
     category?: string | null;
     onClose: () => void;
@@ -62,7 +64,16 @@ const tForm = {
     addNewInitiative: { he: "הוסף יוזמה חדשה", en: "Add a new initiative" },
     noMatches: { he: "לא נמצאו יוזמות תואמות", en: "No matching initiatives" },
     nameTakenTitle: { he: "השם כבר תפוס!", en: "Name is taken!" },
-    nameTakenMsg: { he: "בחר ביוזמה מהרשימה כדי להצטרף אליה", en: "Select the initiative from the list to join it" }
+    nameTakenMsg: { he: "בחר ביוזמה מהרשימה כדי להצטרף אליה", en: "Select the initiative from the list to join it" },
+    selectCommunity: { he: "שייך לקהילה:", en: "Assign to community:" },
+    pendingNotice: {
+        he: "⏳ הגרעין יישלח לאישור מנהל הקהילה לפני שיופיע במפה.",
+        en: "⏳ This seed will be sent for community admin approval before appearing on the map.",
+    },
+    unauthorizedNotice: {
+        he: "🔒 רק חברים מורשים בקהילה יכולים ליצור גרעין חדש. ניתן להצטרף לקהילה עם קוד מתפריט היוזמות, או להצטרף ליוזמה קיימת.",
+        en: "🔒 Only authorized community members can create a new seed. Join a community with a code from the Initiatives menu, or add to an existing initiative.",
+    },
 };
 
 export default function PointForm({ mode, initialData, onClose, onSubmit, onPickLocation, category }: Props) {
@@ -82,6 +93,7 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
         existingImages: initialData?.existingImages || [],
         category: initialData?.category || category || "",
         parentId: initialData?.parentId || null,
+        communityId: initialData?.communityId || null,
         allowComments: initialData?.allowComments ?? true,
     });
 
@@ -93,7 +105,29 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
     const [isDropdownOpen, setIsDropdownOpen] = useState(false);
     const nameInputRef = useRef<HTMLInputElement>(null);
 
+    const [authorizedCommunities, setAuthorizedCommunities] = useState<{ id: number; name: string; name_en?: string | null }[]>([]);
+    const [loadedCommunities, setLoadedCommunities] = useState(false);
+
     const totalImages = form.existingImages.length + form.images.length;
+
+    useEffect(() => {
+        fetch("/api/communities", { cache: "no-store" })
+            .then((res) => (res.ok ? res.json() : []))
+            .then((data) => {
+                if (Array.isArray(data)) {
+                    const allowed = data.filter((c: any) => c.myRole === "ADMIN" || c.myRole === "AUTHORIZED");
+                    setAuthorizedCommunities(allowed);
+                    if (allowed.length > 0) {
+                        setForm((prev) => ({
+                            ...prev,
+                            communityId: prev.communityId || allowed[0].id,
+                        }));
+                    }
+                }
+            })
+            .catch(console.error)
+            .finally(() => setLoadedCommunities(true));
+    }, []);
 
     useEffect(() => {
         if (form.category === "chai" && chaiInitiatives.length === 0) {
@@ -114,6 +148,10 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
     );
 
     const isNameTaken = chaiInitiatives.some(init => init.trim().toLowerCase() === form.name.trim().toLowerCase());
+
+    const canCreateStandalone = authorizedCommunities.length > 0;
+    const isAddingToExistingChai = form.category === "chai" && (isNameTaken || Boolean(form.parentId));
+    const isBlockedFromCreating = mode === "create" && loadedCommunities && !canCreateStandalone && !isAddingToExistingChai;
 
     async function handleGenerateDescription() {
         if (!form.name.trim()) {
@@ -195,6 +233,10 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
     }
 
     async function handleSubmit() {
+        if (isBlockedFromCreating) {
+            alert(tForm.unauthorizedNotice[lang]);
+            return;
+        }
         if (!form.category) {
             alert(lang === "he" ? "נא לבחור קטגוריה לגרעין." : "Please select a category for the seed.");
             return;
@@ -226,6 +268,39 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
                         {mode === "create" ? tForm.createTitle[lang] : tForm.editTitle[lang]}
                     </h2>
                 </div>
+
+                {/* הודעת הרשאה / המתנה למשתמשים שאינם מורשי קהילה */}
+                {mode === "create" && loadedCommunities && !canCreateStandalone && (
+                    isAddingToExistingChai ? (
+                        <div className="bg-yellow-500/10 border border-yellow-500/40 text-yellow-300 text-xs p-2.5 rounded-xl leading-relaxed">
+                            {tForm.pendingNotice[lang]}
+                        </div>
+                    ) : (
+                        <div className="bg-red-500/10 border border-red-500/40 text-red-300 text-xs p-2.5 rounded-xl leading-relaxed">
+                            {tForm.unauthorizedNotice[lang]}
+                        </div>
+                    )
+                )}
+
+                {/* בחירת קהילה (אם המשתמש מורשה ביותר מקהילה אחת) */}
+                {mode === "create" && authorizedCommunities.length > 1 && (
+                    <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-gray-400">
+                            {tForm.selectCommunity[lang]}
+                        </label>
+                        <select
+                            value={form.communityId || ""}
+                            onChange={(e) => setForm({ ...form, communityId: e.target.value ? Number(e.target.value) : null })}
+                            className="w-full bg-gray-800 border border-gray-700 p-2 rounded-xl text-sm text-white focus:outline-none focus:border-yellow-500"
+                        >
+                            {authorizedCommunities.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                    {lang === "he" ? c.name : (c.name_en || c.name)}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
+                )}
 
                 <div className="grid grid-cols-5 gap-1 bg-gray-800/50 p-1 rounded-xl border border-gray-700">
                     {CATEGORIES.map(cat => (
@@ -288,16 +363,18 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
 
                                 <div className="absolute top-full left-0 right-0 mt-1.5 bg-gray-800 border border-gray-700 rounded-xl shadow-2xl z-20 max-h-44 overflow-y-auto custom-scrollbar">
                                     {!isNameTaken ? (
-                                        <button
-                                            type="button"
-                                            className={`w-full text-${lang === "he" ? "right" : "left"} p-2.5 text-sm text-yellow-500 font-bold border-b border-gray-700 hover:bg-gray-700 transition-colors truncate`}
-                                            onClick={() => {
-                                                setIsDropdownOpen(false);
-                                                nameInputRef.current?.focus();
-                                            }}
-                                        >
-                                            ➕ {form.name.trim() !== "" ? `${tForm.addNewInitiative[lang]}: "${form.name}"` : tForm.addNewInitiative[lang]}
-                                        </button>
+                                        canCreateStandalone && (
+                                            <button
+                                                type="button"
+                                                className={`w-full text-${lang === "he" ? "right" : "left"} p-2.5 text-sm text-yellow-500 font-bold border-b border-gray-700 hover:bg-gray-700 transition-colors truncate`}
+                                                onClick={() => {
+                                                    setIsDropdownOpen(false);
+                                                    nameInputRef.current?.focus();
+                                                }}
+                                            >
+                                                ➕ {form.name.trim() !== "" ? `${tForm.addNewInitiative[lang]}: "${form.name}"` : tForm.addNewInitiative[lang]}
+                                            </button>
+                                        )
                                     ) : (
                                         <div className={`w-full text-${lang === "he" ? "right" : "left"} p-2.5 border-b border-gray-700 bg-red-500/10`}>
                                             <div className="text-sm text-red-400 font-bold flex items-center gap-2">
@@ -506,7 +583,7 @@ export default function PointForm({ mode, initialData, onClose, onSubmit, onPick
                     <button
                         type="button"
                         onClick={handleSubmit}
-                        disabled={isCompressing || isSubmitting || isGeneratingAI}
+                        disabled={isCompressing || isSubmitting || isGeneratingAI || isBlockedFromCreating}
                         className="bg-yellow-500 hover:bg-yellow-400 text-black px-8 py-2 rounded-xl text-sm font-bold transition-colors shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         {isSubmitting ? tForm.saving[lang] : mode === "create" ? tForm.create[lang] : tForm.save[lang]}
