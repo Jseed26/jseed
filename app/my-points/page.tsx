@@ -92,6 +92,7 @@ const t = {
     contactUs: { he: "ליצירת קשר ניתן לפנות אלינו:", en: "For contact, you can reach us at:" },
     locationTitle: { he: "שירותי מיקום מפה (GPS)", en: "Map Location Services (GPS)" },
     locationDesc: { he: "שימוש במיקום כדי להציג מרחקים ולנווט", en: "Use location to show distances and navigate" },
+    adminPanel: { he: "דף מנהל", en: "Admin Panel" },
 };
 
 export default function MyPointsPage() {
@@ -143,6 +144,8 @@ export default function MyPointsPage() {
 
     const [commentsModalPoint, setCommentsModalPoint] = useState<Point | null>(null);
 
+    const [isCommunityManager, setIsCommunityManager] = useState(false);
+
     const isLoggedIn = status === "authenticated";
     const router = useRouter();
 
@@ -179,10 +182,33 @@ export default function MyPointsPage() {
 
                     const resNotif = await fetch("/api/notifications", { cache: "no-store" });
                     if (resNotif.ok) setNotifications(await resNotif.json());
+
                 }
             } catch (err) { console.error(err); }
         }
         loadData();
+    }, [status]);
+
+
+    useEffect(() => {
+        if (status !== "authenticated") {
+            setIsCommunityManager(false);
+            return;
+        }
+
+        fetch("/api/communities", { cache: "no-store" })
+            .then((res) => (res.ok ? res.json() : []))
+            .then((commData) => {
+                if (Array.isArray(commData)) {
+                    const isMgr = commData.some(
+                        (c: any) =>
+                            String(c.myRole || "").toUpperCase() === "ADMIN" ||
+                            String(c.myRole || "").toUpperCase() === "MANAGER"
+                    );
+                    setIsCommunityManager(isMgr);
+                }
+            })
+            .catch((err) => console.error("Failed to check admin role:", err));
     }, [status]);
 
     useEffect(() => {
@@ -328,6 +354,14 @@ export default function MyPointsPage() {
 
     const unreadCount = notifications.filter(n => !n.isRead).length;
 
+    const userRole = String((session?.user as any)?.role || "").toUpperCase();
+    const isSystemAdmin =
+        userRole === "ADMIN" ||
+        userRole === "SUPER_ADMIN" ||
+        Boolean((session?.user as any)?.isAdmin);
+
+    const canAccessAdmin = isLoggedIn && (isSystemAdmin || isCommunityManager);
+
     const categoryNames: Record<string, string> = {
         leaf: "Community",
         star: "Spirit",
@@ -362,6 +396,16 @@ export default function MyPointsPage() {
                 {/* Modern Tabs Navigation */}
                 <div className="max-w-3xl mx-auto">
                     <div className="flex gap-2 bg-zinc-900/40 p-1.5 rounded-2xl border border-zinc-800/50 overflow-x-auto custom-scrollbar snap-x">
+                        {canAccessAdmin && (
+                            <button
+                                title={t.adminPanel[lang]}
+                                onClick={() => router.push("/admin")}
+                                className="flex-1 min-w-max px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all snap-center flex items-center justify-center gap-1.5 bg-yellow-500/15 text-yellow-400 border border-yellow-500/40 hover:bg-yellow-500/25 shadow-sm"
+                            >
+                                <span>🛡️</span>
+                                <span>{t.adminPanel[lang]}</span>
+                            </button>
+                        )}
                         {[
                             { id: "my", title: t.mySeeds[lang], label: t.mySeeds[lang] },
                             { id: "history", title: t.history[lang], label: t.history[lang] },
@@ -516,8 +560,8 @@ export default function MyPointsPage() {
 
                                     <div className="bg-zinc-900/40 border border-zinc-800 p-5 rounded-3xl shadow-lg flex flex-col justify-center">
                                         <p className="text-zinc-500 text-xs font-bold mb-1">{t.contactUs[lang]}</p>
-                                        <a href="mailto:jseedglobal@gmail.com" className="text-yellow-400 hover:text-yellow-300 font-bold text-sm truncate">
-                                            jseedglobal@gmail.com
+                                        <a href="mailto:Impact@jseedglobal.com" className="text-yellow-400 hover:text-yellow-300 font-bold text-sm truncate">
+                                            Impact@jseedglobal.com
                                         </a>
                                     </div>
                                 </div>

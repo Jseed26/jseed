@@ -42,6 +42,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                     id: user.id.toString(),
                     email: user.email,
                     name: user.name,
+                    isAdmin: user.isAdmin,
                 };
             },
         }),
@@ -68,6 +69,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             if (user) {
                 token.id = user.id;
                 token.email = user.email ? user.email.toLowerCase() : token.email;
+                token.isAdmin = Boolean((user as any).isAdmin);
 
                 let finalName = user.name;
 
@@ -135,6 +137,17 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 session.user.id = token.id as string;
                 session.user.name = token.name as string;
                 session.user.email = token.email as string;
+
+                try {
+                    const dbUser = await prisma.user.findUnique({
+                        where: { id: token.id as string },
+                        select: { isAdmin: true },
+                    });
+                    (session.user as any).isAdmin = Boolean(dbUser?.isAdmin);
+                } catch (error) {
+                    console.error("Error fetching isAdmin in session:", error);
+                    (session.user as any).isAdmin = Boolean(token.isAdmin);
+                }
             }
             return session;
         },
