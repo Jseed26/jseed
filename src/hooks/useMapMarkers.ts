@@ -20,7 +20,7 @@ const getPersistedViewed = () => {
     if (stored) {
       try {
         return new Set<number>(JSON.parse(stored));
-      } catch (e) {}
+      } catch (e) { }
     }
   }
   return new Set<number>();
@@ -230,7 +230,7 @@ export function useMapMarkers({
       visit: isHe ? "למעבר לאתר" : "Visit Website",
       saves: isHe ? "שמירות" : "Saves",
       nav: isHe ? "נווט לשם" : "Navigate",
-      shareTip: isHe ? "שתף בוואטסאפ" : "Share on WhatsApp",
+      shareTip: isHe ? "שתף גרעין" : "Share seed",
       reportTip: isHe ? "דווח על בעיה" : "Report Issue",
       copiedMsg: isHe ? "הקישור הועתק בהצלחה!" : "Link copied successfully!",
       reportMsg: isHe
@@ -296,20 +296,20 @@ export function useMapMarkers({
       imageHtml = `
         <div class="point-image-container" style="position: relative; width: 100%; aspect-ratio: 9/16; max-height: 280px; border-radius: 8px; overflow: hidden; margin-bottom: 8px; background: #000;">
           ${imagesList
-            .map(
-              (src, i) =>
-                `<img class="carousel-slide-${point.id} map-lightbox-trigger" data-images="${imagesJsonStr}" data-index="${i}" src="${src}" style="width: 100%; height: 100%; object-fit: cover; position: absolute; top: 0; left: 0; display: ${i === 0 ? "block" : "none"}; cursor: pointer;" title="לחץ להגדלה" />`
-            )
-            .join("")}
+          .map(
+            (src, i) =>
+              `<img class="carousel-slide-${point.id} map-lightbox-trigger" data-images="${imagesJsonStr}" data-index="${i}" src="${src}" style="width: 100%; height: 100%; object-fit: cover; position: absolute; top: 0; left: 0; display: ${i === 0 ? "block" : "none"}; cursor: pointer;" title="לחץ להגדלה" />`
+          )
+          .join("")}
           <button class="carousel-prev-${point.id}" style="position: absolute; ${isHe ? "left" : "right"}: 4px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.6); color: white; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; z-index: 10; display: flex; align-items: center; justify-content: center; font-size: 10px;">${isHe ? "❮" : "❯"}</button>
           <button class="carousel-next-${point.id}" style="position: absolute; ${isHe ? "right" : "left"}: 4px; top: 50%; transform: translateY(-50%); background: rgba(0,0,0,0.6); color: white; border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; z-index: 10; display: flex; align-items: center; justify-content: center; font-size: 10px;">${isHe ? "❯" : "❮"}</button>
           <div style="position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; z-index: 10; flex-direction: ${isHe ? "row-reverse" : "row"};">
             ${imagesList
-              .map(
-                (_, i) =>
-                  `<div class="carousel-dot-${point.id}" data-index="${i}" style="width: 6px; height: 6px; border-radius: 50%; background: ${i === 0 ? "#ffffff" : "rgba(255,255,255,0.4)"}; cursor: pointer;"></div>`
-              )
-              .join("")}
+          .map(
+            (_, i) =>
+              `<div class="carousel-dot-${point.id}" data-index="${i}" style="width: 6px; height: 6px; border-radius: 50%; background: ${i === 0 ? "#ffffff" : "rgba(255,255,255,0.4)"}; cursor: pointer;"></div>`
+          )
+          .join("")}
           </div>
         </div>
       `;
@@ -359,9 +359,8 @@ export function useMapMarkers({
               </span>
             </button>
 
-            ${
-              isChai
-                ? `
+            ${isChai
+        ? `
             <button class="join-chai-fast-btn" style="background: none; border: none; cursor: pointer; padding: 0; display: flex; align-items: center; gap: 4px; transition: opacity 0.2s;" title="הצטרף לתמיכה ביוזמה מהמיקום שלי">
                <img src="${joinIconSrc}" alt="Join" style="width: 18px; height: 18px; object-fit: contain; pointer-events: none;" />
                <span style="font-size: 11px; color: #9ca3af; font-weight: bold;">
@@ -376,12 +375,11 @@ export function useMapMarkers({
                </span>
             </button>
             `
-                : ""
-            }
+        : ""
+      }
 
-           ${
-             allowComments
-               ? `
+           ${allowComments
+        ? `
             <button class="toggle-comments-btn" style="background: none; border: none; cursor: pointer; padding: 0; display: flex; align-items: center; gap: 4px; transition: opacity 0.2s;" title="הצג תגובות">
               <img src="${commentsIconSrc}" alt="Comments" style="width: 18px; height: 18px; object-fit: contain;" />
               <span class="comments-count" style="font-size: 11px; color: #9ca3af; font-weight: bold;">
@@ -389,14 +387,13 @@ export function useMapMarkers({
               </span>
             </button>
             `
-               : ""
-           }
+        : ""
+      }
           </div>
         </div>
 
-        ${
-          allowComments
-            ? `
+        ${allowComments
+        ? `
         <div class="comments-section" style="display: none; margin-top: 8px; max-height: 160px; overflow-y: auto; background: rgba(0,0,0,0.3); border-radius: 8px; padding: 8px;">
           <div class="comments-list" style="display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px;">
           </div>
@@ -407,21 +404,20 @@ export function useMapMarkers({
           </div>
         </div>
         `
-            : ""
-        }
+        : ""
+      }
 
         <div style="display: flex; justify-content: space-around; margin-top: 10px; padding-top: 8px; border-top: 1px solid #374151;">
-          ${
-            !isChai
-              ? `
+          ${!isChai
+        ? `
           <a href="https://waze.com/ul?ll=${point.latitude},${point.longitude}&navigate=yes" target="_blank" style="text-decoration: none; display: flex; align-items: center;" title="${t.nav}">
              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="#05c8f6" viewBox="0 0 16 16"><path d="M4 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm10 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM1.777 5.093c.123-.38.272-.733.447-1.053C2.81 2.915 3.86 2 5.25 2h5.5c1.39 0 2.44.915 3.026 2.04.175.32.324.672.447 1.053C14.743 6.134 15 7.155 15 8.125V11a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1v-1H4v1a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V8.125c0-.97.257-1.99.777-3.032ZM3.7 5.021a1.5 1.5 0 0 0-1.187 1.5V7h10.974v-.479a1.5 1.5 0 0 0-1.187-1.5l-4.22-.844a1.5 1.5 0 0 0-.86 0l-4.22.844Z"/></svg>
           </a>
           `
-              : ""
-          }
-          <button class="native-share-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; padding: 0;" title="${t.shareTip}">
-            <img src="/icons/ui/whatsapp/whatsapp.png" alt="Share" style="width: 20px; height: 20px; object-fit: contain;" />
+        : ""
+      }
+         <button class="native-share-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; font-size: 16px; padding: 0;" title="${t.shareTip}">
+            🔗
           </button>
           <button class="report-btn" style="background: none; border: none; cursor: pointer; font-size: 16px; padding: 0;" title="${t.reportTip}">🚩</button>
         </div>
@@ -444,7 +440,7 @@ export function useMapMarkers({
         const res = await fetch("/api/auth/session");
         const session = await res.json();
         if (session?.user?.id) currentUserId = session.user.id;
-      } catch (e) {}
+      } catch (e) { }
     };
 
     const fetchComments = async () => {
@@ -473,15 +469,14 @@ export function useMapMarkers({
                   <span style="color: #6b7280; font-size: 9px;">${dateStr}</span>
                 </div>
                 <div class="comment-content" style="color: #e5e7eb; word-break: break-word; margin-bottom: 4px;">${c.content}</div>
-                ${
-                  isOwner
-                    ? `
+                ${isOwner
+                  ? `
                   <div style="display: flex; gap: 8px; justify-content: flex-end; border-top: 1px solid #374151; padding-top: 4px; margin-top: 4px;">
                     <button class="edit-comment-btn" data-id="${c.id}" data-content="${c.content.replace(/"/g, "&quot;")}" style="background: none; border: none; color: #60a5fa; cursor: pointer; font-size: 10px; padding: 0;">ערוך</button>
                     <button class="delete-comment-btn" data-id="${c.id}" style="background: none; border: none; color: #f87171; cursor: pointer; font-size: 10px; padding: 0;">מחק</button>
                   </div>
                 `
-                    : ""
+                  : ""
                 }
               `;
 
@@ -529,7 +524,7 @@ export function useMapMarkers({
             });
           }
         }
-      } catch (err) {}
+      } catch (err) { }
     };
 
     if (toggleCommentsBtn && commentsSection) {
@@ -600,7 +595,7 @@ export function useMapMarkers({
               detail: { images: imgsArray, index: idx },
             })
           );
-        } catch (err) {}
+        } catch (err) { }
       });
     });
 
@@ -623,8 +618,8 @@ export function useMapMarkers({
         slides.forEach((s, i) => (s.style.display = i === index ? "block" : "none"));
         dots.forEach(
           (d, i) =>
-            (d.style.background =
-              i === index ? "#ffffff" : "rgba(255,255,255,0.4)")
+          (d.style.background =
+            i === index ? "#ffffff" : "rgba(255,255,255,0.4)")
         );
       };
 
@@ -844,8 +839,8 @@ export function useMapMarkers({
                   window.dispatchEvent(new Event("points-updated"));
                 }
               })
-              .catch(() => {});
-          } catch (error) {}
+              .catch(() => { });
+          } catch (error) { }
         } else {
           img.src = "/icons/ui/participants/default.png";
           joinChaiFastBtn.setAttribute("data-joined", "false");
@@ -863,7 +858,7 @@ export function useMapMarkers({
               .then(() => {
                 window.dispatchEvent(new Event("points-updated"));
               })
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       };
@@ -899,7 +894,7 @@ export function useMapMarkers({
       if (map.getLayer("chai-arcs-layer")) map.removeLayer("chai-arcs-layer");
       if (map.getLayer("chai-arcs-glow")) map.removeLayer("chai-arcs-glow");
       if (map.getSource("chai-arcs")) map.removeSource("chai-arcs");
-    } catch (e) {}
+    } catch (e) { }
 
     const filtered = points.filter((p) => {
       if (activeCategory === "chai") {
@@ -1027,7 +1022,7 @@ export function useMapMarkers({
               "line-opacity": 0.4,
             },
           });
-        } catch (e) {}
+        } catch (e) { }
       }
     }
 

@@ -907,8 +907,8 @@ export default async function AdminDashboard({
                     <span className="text-3xl font-black text-yellow-400">{opts.interactionsTotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-[11px] text-gray-300 pt-2.5 border-t border-gray-800/80">
-                    <span>👀 צפיות: <strong>{opts.viewsTotal}</strong></span>
-                    <span>🌟 שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong></span>
+                    <span>צפיות: <strong>{opts.viewsTotal}</strong></span>
+                    <span>שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong></span>
                 </div>
             </div>
         </div>
@@ -1367,7 +1367,7 @@ export default async function AdminDashboard({
                             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                                 <div className="bg-yellow-500/10 border border-yellow-500/40 rounded-2xl px-5 py-3 flex items-center justify-between">
                                     <span className="font-extrabold text-yellow-400 text-base">
-                                        🏘️ הקהילה שלי · {activeCommunity.name}
+                                        הקהילה שלי · {activeCommunity.name}
                                     </span>
                                     <span className="text-xs text-yellow-200/80">טווח: {labelHe}</span>
                                 </div>
