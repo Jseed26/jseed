@@ -1,4 +1,4 @@
-#Tue Nov 24 19:24:31 IST 2026
-base.0=C\:\\Users\\hadar\\Desktop\\jseed\\jseed-web\\app\\build\\intermediates\\dex\\release\\minifyReleaseWithR8\\classes.dex
+#Mon Nov 30 13:10:49 IST 2026
+base.0=C\:\\Users\\hadar\\Desktop\\jseed\\jseed-web\\app\\build\\intermediates\\dex\\release\\mergeDexRelease\\classes.dex
 renamed.0=classes.dex
 path.0=classes.dex

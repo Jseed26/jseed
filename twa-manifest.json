@@ -19,8 +19,8 @@
     "path": "C:\\Users\\hadar\\Desktop\\jseed_documents\\signing.keystore",
     "alias": "my-key-alias"
   },
-  "appVersionName": "1",
-  "appVersionCode": 1,
+  "appVersionName": "1.0.2",
+  "appVersionCode": 3,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://jseed.vercel.app/manifest.json",

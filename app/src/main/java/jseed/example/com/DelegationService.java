@@ -1,4 +1,4 @@
-package app.vercel.jseed.twa;
+package jseed.example.com;
 
 
 
