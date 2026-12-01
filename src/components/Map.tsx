@@ -197,6 +197,9 @@ export default function Map({
     if (!mapRef.current) return;
     if (mapInstanceRef.current) return;
 
+    const hasPointParamOnMount = new URLSearchParams(window.location.search).has("point");
+    (window as any).__jseedSkipAutoCenter = hasPointParamOnMount;
+
     const container = mapRef.current;
     const isMobile = window.innerWidth < 768;
 
@@ -225,9 +228,24 @@ export default function Map({
       setMap(newMap);
       setHasStarted(true);
 
+      // אם נפתחה המפה דרך קישור לגרעין (?point=...), לא מבצעים flyTo אוטומטי למיקום ה-IP
+      if (
+        hasPointParamOnMount ||
+        (window as any).__jseedSkipAutoCenter ||
+        new URLSearchParams(window.location.search).has("point")
+      ) {
+        return;
+      }
+
       fetch("https://ipapi.co/json/")
         .then(res => res.json())
         .then(data => {
+          if (
+            (window as any).__jseedSkipAutoCenter ||
+            new URLSearchParams(window.location.search).has("point")
+          ) {
+            return;
+          }
           if (data && data.latitude && data.longitude) {
             newMap.flyTo({
               center: [data.longitude, data.latitude],
@@ -335,10 +353,24 @@ export default function Map({
       sessionStorage.setItem("jseed_app_started", "true");
     }
 
+    if (
+      typeof window !== "undefined" &&
+      ((window as any).__jseedSkipAutoCenter ||
+        new URLSearchParams(window.location.search).has("point"))
+    ) {
+      return;
+    }
+
     if (mapInstanceRef.current) {
       fetch("https://ipapi.co/json/")
         .then(res => res.json())
         .then(data => {
+          if (
+            (window as any).__jseedSkipAutoCenter ||
+            new URLSearchParams(window.location.search).has("point")
+          ) {
+            return;
+          }
           if (data && data.latitude && data.longitude && mapInstanceRef.current) {
             mapInstanceRef.current.flyTo({
               center: [data.longitude, data.latitude],
@@ -945,6 +977,7 @@ export default function Map({
                   <div className="flex justify-center mt-5 mb-2">
                     <button
                       onClick={() => {
+                        (window as any).__jseedSkipAutoCenter = true;
                         if (!hasStarted) {
                           setHasStarted(true);
                         }
