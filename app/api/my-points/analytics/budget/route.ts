@@ -23,11 +23,28 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Invalid pointId" }, { status: 400 });
         }
 
-        const existing = await prisma.point.findFirst({
-            where: isAdmin ? { id: numericId } : { id: numericId, userId: currentUserId },
+        const existing = await prisma.point.findUnique({
+            where: { id: numericId },
+            select: { id: true, userId: true, communityId: true },
         });
         if (!existing) {
             return NextResponse.json({ error: "Not found" }, { status: 404 });
+        }
+
+        let isCommunityAdmin = false;
+        if (existing.communityId) {
+            const membership = await prisma.communityMember.findFirst({
+                where: {
+                    userId: currentUserId,
+                    communityId: existing.communityId,
+                    role: "ADMIN",
+                },
+            });
+            isCommunityAdmin = Boolean(membership);
+        }
+
+        if (!isAdmin && existing.userId !== currentUserId && !isCommunityAdmin) {
+            return NextResponse.json({ error: "Forbidden" }, { status: 403 });
         }
 
         const parsedBudget =

@@ -17,36 +17,81 @@ export async function POST(req: Request) {
         });
         const isAdmin = Boolean(currentUser?.isAdmin);
 
-        const { pointId, question, forceRefresh } = await req.json();
-        const isAll = !pointId || pointId === "ALL";
-        const numericId = !isAll ? Number(pointId) : null;
+        const { pointId, communityId, question, forceRefresh } = await req.json();
+        const numericCommunityId =
+            communityId && !Number.isNaN(Number(communityId)) ? Number(communityId) : null;
 
-        const points = await prisma.point.findMany({
-            where: isAdmin && numericId
-                ? { id: numericId }
-                : {
-                      userId: currentUserId,
-                      ...(numericId ? { id: numericId } : {}),
-                  },
-            include: {
-                _count: { select: { viewedBy: true, savedBy: true } },
-                analytics: true,
-            },
-        });
+        let points;
+        let scopeLabel = "הגרעינים שלך";
 
-        if (points.length === 0) {
-            return NextResponse.json({ error: "No points found" }, { status: 404 });
+        if (numericCommunityId) {
+            if (!isAdmin) {
+                const membership = await prisma.communityMember.findFirst({
+                    where: {
+                        userId: currentUserId,
+                        communityId: numericCommunityId,
+                        role: "ADMIN",
+                    },
+                });
+                if (!membership) {
+                    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+                }
+            }
+
+            const community = await prisma.community.findUnique({
+                where: { id: numericCommunityId },
+                select: { name: true },
+            });
+            scopeLabel = community ? `קהילת ${community.name}` : "הקהילה";
+
+            points = await prisma.point.findMany({
+                where: { communityId: numericCommunityId },
+                include: {
+                    _count: { select: { viewedBy: true, savedBy: true } },
+                    analytics: true,
+                },
+            });
+        } else {
+            const isAll = !pointId || pointId === "ALL";
+            const numericId = !isAll ? Number(pointId) : null;
+
+            points = await prisma.point.findMany({
+                where:
+                    isAdmin && numericId
+                        ? { id: numericId }
+                        : {
+                              userId: currentUserId,
+                              ...(numericId ? { id: numericId } : {}),
+                          },
+                include: {
+                    _count: { select: { viewedBy: true, savedBy: true } },
+                    analytics: true,
+                },
+            });
+
+            if (
+                !isAll &&
+                !question &&
+                !forceRefresh &&
+                points[0]?.analytics?.aiInsight &&
+                points[0]?.analytics?.aiInsightAt
+            ) {
+                const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+                if (new Date(points[0].analytics.aiInsightAt).getTime() > sevenDaysAgo) {
+                    return NextResponse.json({
+                        insight: points[0].analytics.aiInsight,
+                        cached: true,
+                    });
+                }
+            }
         }
 
-        // אם זו תובנה כללית לגרעין בודד וכבר קיימת תובנה מהשבוע האחרון — נחזיר מהמטמון
-        if (!isAll && !question && !forceRefresh && points[0].analytics?.aiInsight && points[0].analytics?.aiInsightAt) {
-            const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-            if (new Date(points[0].analytics.aiInsightAt).getTime() > sevenDaysAgo) {
-                return NextResponse.json({
-                    insight: points[0].analytics.aiInsight,
-                    cached: true,
-                });
-            }
+        if (!points || points.length === 0) {
+            return NextResponse.json(
+                question
+                    ? { answer: "עדיין אין גרעינים משויכים לקהילה הזו לצורך ניתוח." }
+                    : { insight: "עדיין אין גרעינים משויכים לקהילה הזו. לאחר שיועלו גרעינים ראשונים נוכל להפיק תובנות." }
+            );
         }
 
         const logs = await prisma.pointActionLog.findMany({
@@ -78,11 +123,11 @@ export async function POST(req: Request) {
         }
 
         const prompt = question
-            ? `אתה אנליסט נתונים חכם של פלטפורמת JSeed. ענה בעברית קצרה, ברורה ומעשית (עד 3 משפטים) על שאלת המשתמש בהתבסס על הנתונים שלו בלבד.
+            ? `אתה אנליסט נתונים חכם של פלטפורמת JSeed. ענה בעברית קצרה, ברורה ומעשית (עד 3 משפטים) על שאלת מנהל ${scopeLabel} בהתבסס על הנתונים בלבד.
 נתוני הגרעינים: ${JSON.stringify(summary)}
 התפלגות מדינות: ${JSON.stringify(countryMap)}
-שאלת המשתמש: "${question}"`
-            : `אתה אנליסט נתונים חכם של פלטפורמת JSeed. כתוב סיכום שבועי קצר וממוקד בעברית (2-3 משפטים) עם תובנה אחת והמלצה מעשית לשיפור החשיפה או ההשתתפות.
+שאלת המנהל: "${question}"`
+            : `אתה אנליסט נתונים חכם של פלטפורמת JSeed. כתוב סיכום שבועי קצר וממוקד בעברית (2-3 משפטים) עבור ${scopeLabel} עם תובנה אחת והמלצה מעשית לשיפור החשיפה או ההשתתפות.
 נתוני הגרעינים: ${JSON.stringify(summary)}
 התפלגות מדינות: ${JSON.stringify(countryMap)}`;
 
@@ -102,8 +147,8 @@ export async function POST(req: Request) {
             aiData.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
             "לא הצלחנו להפיק תובנה כרגע, נסי שוב בעוד רגע.";
 
-        // שמירה במסד עבור גרעין ספציפי
-        if (!isAll && numericId && !question) {
+        if (!numericCommunityId && pointId && pointId !== "ALL" && !question) {
+            const numericId = Number(pointId);
             await prisma.pointAnalytics.upsert({
                 where: { pointId: numericId },
                 update: { aiInsight: text, aiInsightAt: new Date() },

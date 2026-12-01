@@ -4,6 +4,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import AdminCommunitiesSection from "@/src/components/AdminCommunitiesSection";
+import {
+    CommunityCodesCard,
+    CommunityManagerInsights,
+} from "@/src/components/CommunityManagerExtras";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +28,74 @@ const CATEGORY_META: Record<string, { label: string; subLabel: string; icon: str
     chai: { label: "יוזמות", subLabel: "חי", icon: "/icons/categories/chai/active.png", color: "#b45309" },
 };
 
+const CATEGORY_KEYS = ["leaf", "star", "triangle", "circle", "chai"];
+
+function computeCategoryStats(pointsList: any[], startDate: Date, endDate: Date) {
+    let totalViews = 0;
+    let totalSaves = 0;
+    let totalClicks = 0;
+    let pointsInRangeCount = 0;
+
+    const map: Record<string, any> = {};
+    CATEGORY_KEYS.forEach((k) => {
+        map[k] = {
+            key: k,
+            pointsCount: 0,
+            views: 0,
+            saves: 0,
+            clicks: 0,
+            totalInteractions: 0,
+            uniqueUsersSet: new Set<string>(),
+        };
+    });
+
+    pointsList.forEach((p) => {
+        const cat = map[p.category] ? p.category : "leaf";
+        const vCount = p.viewedBy.length;
+        const sCount = p.savedBy.length;
+        const cCount = p.linkClicks || 0;
+
+        totalViews += vCount;
+        totalSaves += sCount;
+        totalClicks += cCount;
+
+        if (p.createdAt >= startDate && p.createdAt < endDate) {
+            map[cat].pointsCount += 1;
+            pointsInRangeCount += 1;
+        }
+
+        map[cat].views += vCount;
+        map[cat].saves += sCount;
+        map[cat].clicks += cCount;
+        map[cat].totalInteractions += vCount + sCount + cCount;
+
+        if (p.userId) map[cat].uniqueUsersSet.add(p.userId);
+        p.viewedBy.forEach((v: any) => map[cat].uniqueUsersSet.add(v.userId));
+        p.savedBy.forEach((s: any) => map[cat].uniqueUsersSet.add(s.userId));
+    });
+
+    const grandTotalInteractions = totalViews + totalSaves + totalClicks;
+
+    const stats = CATEGORY_KEYS.map((k) => {
+        const item = map[k];
+        const percentage =
+            grandTotalInteractions > 0
+                ? Math.round((item.totalInteractions / grandTotalInteractions) * 100)
+                : pointsInRangeCount > 0
+                    ? Math.round((item.pointsCount / pointsInRangeCount) * 100)
+                    : 0;
+
+        return {
+            ...item,
+            meta: CATEGORY_META[k],
+            uniqueUsers: item.uniqueUsersSet.size,
+            percentage,
+        };
+    });
+
+    return { stats, totalViews, totalSaves, totalClicks, grandTotalInteractions };
+}
+
 export default async function AdminDashboard({
     searchParams,
 }: {
@@ -37,6 +109,7 @@ export default async function AdminDashboard({
         offset?: string;
         showUser?: string;
         inspectPoint?: string;
+        communityId?: string;
     }>;
 }) {
     const session = await auth();
@@ -47,20 +120,67 @@ export default async function AdminDashboard({
 
     const user = await prisma.user.findUnique({
         where: { id: session.user.id },
+        select: { id: true, isAdmin: true, name: true, email: true },
     });
 
-    if (!user?.isAdmin) {
+    const isSystemAdmin = Boolean(user?.isAdmin);
+
+    const managedMemberships = await prisma.communityMember.findMany({
+        where: { userId: session.user.id, role: "ADMIN" },
+        include: {
+            community: {
+                include: {
+                    inviteCodes: { where: { isActive: true }, orderBy: { id: "asc" } },
+                    _count: { select: { members: true, points: true } },
+                },
+            },
+        },
+        orderBy: { communityId: "asc" },
+    });
+
+    if (!isSystemAdmin && managedMemberships.length === 0) {
         redirect("/");
     }
 
+    const allCommunitiesForSwitcher = isSystemAdmin
+        ? await prisma.community.findMany({
+              include: {
+                  inviteCodes: { where: { isActive: true }, orderBy: { id: "asc" } },
+                  _count: { select: { members: true, points: true } },
+              },
+              orderBy: { id: "asc" },
+          })
+        : managedMemberships.map((m) => m.community);
+
     const resolvedSearchParams = await searchParams;
+    const requestedCommunityId = resolvedSearchParams?.communityId
+        ? Number(resolvedSearchParams.communityId)
+        : null;
+
+    let activeCommunity = null as (typeof allCommunitiesForSwitcher)[number] | null;
+    if (isSystemAdmin) {
+        if (requestedCommunityId) {
+            activeCommunity =
+                allCommunitiesForSwitcher.find((c) => c.id === requestedCommunityId) || null;
+        }
+    } else {
+        activeCommunity =
+            allCommunitiesForSwitcher.find((c) => c.id === requestedCommunityId) ||
+            allCommunitiesForSwitcher[0] ||
+            null;
+    }
+
+    const isCommunityMode = Boolean(activeCommunity);
+
     const searchQuery = resolvedSearchParams?.q?.trim() || "";
     const userSearchQuery = resolvedSearchParams?.userQ?.trim() || "";
-    const userScope = resolvedSearchParams?.userScope || "period"; // "period" | "all"
+    const userScope = resolvedSearchParams?.userScope || "period";
     const sortMode = resolvedSearchParams?.sort || "";
     const filterCat = resolvedSearchParams?.cat || "";
     const showUserId = resolvedSearchParams?.showUser || "";
-    const inspectPointId = resolvedSearchParams?.inspectPoint ? Number(resolvedSearchParams.inspectPoint) : null;
+    const inspectPointId = resolvedSearchParams?.inspectPoint
+        ? Number(resolvedSearchParams.inspectPoint)
+        : null;
 
     const rangeType = resolvedSearchParams?.rangeType || "week";
     const offset = parseInt(resolvedSearchParams?.offset || "0", 10) || 0;
@@ -77,11 +197,9 @@ export default async function AdminDashboard({
 
     const endDate = new Date(Date.now() - offset * periodDays * 24 * 60 * 60 * 1000);
     const startDate = new Date(endDate.getTime() - periodDays * 24 * 60 * 60 * 1000);
-
     const userDateFilter = { updatedAt: { gte: startDate, lt: endDate } };
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
 
-    // פונקציית עזר לבניית קישורים תוך שמירה על כל הפילטרים הפעילים
     const buildUrl = (overrides: Record<string, string | number | null | undefined> = {}, hash = "") => {
         const params = new URLSearchParams();
         const merged: Record<string, string> = {
@@ -94,6 +212,7 @@ export default async function AdminDashboard({
             userScope,
             showUser: showUserId,
             inspectPoint: inspectPointId ? String(inspectPointId) : "",
+            communityId: activeCommunity ? String(activeCommunity.id) : "",
         };
 
         Object.entries(overrides).forEach(([k, v]) => {
@@ -112,73 +231,113 @@ export default async function AdminDashboard({
         return `/admin${qs ? `?${qs}` : ""}${hash}`;
     };
 
-    // ================= מודאל פרטי משתמש מלא =================
+    // ================= חברי הקהילה (אם במצב מנהל קהילה) =================
+    const communityMemberRows = activeCommunity
+        ? await prisma.communityMember.findMany({
+              where: { communityId: activeCommunity.id },
+              select: { userId: true, role: true },
+          })
+        : [];
+    const communityMemberIds = communityMemberRows.map((m) => m.userId);
+
+    // ================= מודאל פרטי משתמש =================
     let modalUser = null;
     if (showUserId) {
-        modalUser = await prisma.user.findUnique({
-            where: { id: showUserId },
-            include: {
-                points: {
-                    include: {
-                        analytics: true,
-                        _count: { select: { viewedBy: true, savedBy: true } },
+        const canViewUser =
+            isSystemAdmin || (isCommunityMode && communityMemberIds.includes(showUserId));
+        if (canViewUser) {
+            modalUser = await prisma.user.findUnique({
+                where: { id: showUserId },
+                include: {
+                    points: {
+                        where: isCommunityMode && activeCommunity ? { communityId: activeCommunity.id } : undefined,
+                        include: {
+                            analytics: true,
+                            _count: { select: { viewedBy: true, savedBy: true } },
+                        },
+                        orderBy: { createdAt: "desc" },
                     },
-                    orderBy: { createdAt: "desc" },
-                },
-                savedPoints: {
-                    include: {
-                        point: { select: { id: true, name: true, category: true } },
+                    savedPoints: {
+                        include: {
+                            point: { select: { id: true, name: true, category: true } },
+                        },
+                        orderBy: { savedAt: "desc" },
+                        take: 10,
                     },
-                    orderBy: { savedAt: "desc" },
-                    take: 10,
-                },
-                comments: {
-                    include: {
-                        point: { select: { id: true, name: true } },
+                    comments: {
+                        include: {
+                            point: { select: { id: true, name: true } },
+                        },
+                        orderBy: { createdAt: "desc" },
+                        take: 10,
                     },
-                    orderBy: { createdAt: "desc" },
-                    take: 10,
-                },
-                _count: {
-                    select: {
-                        points: true,
-                        savedPoints: true,
-                        viewedPoints: true,
-                        comments: true,
+                    _count: {
+                        select: {
+                            points: true,
+                            savedPoints: true,
+                            viewedPoints: true,
+                            comments: true,
+                        },
                     },
                 },
-            },
-        });
+            });
+        }
     }
 
-    // ================= מדדי ליבה כלליים ובתקופה =================
+    // ================= מדדי ליבה עולמיים (Global) =================
     const totalAllTimeUsers = await prisma.user.count();
-    const totalUsers = await prisma.user.count({ where: userDateFilter });
-    const totalVisitors = await prisma.visitor.count({ where: userDateFilter });
-    const totalSessionsCount = totalUsers + totalVisitors;
+    const totalUsersGlobal = await prisma.user.count({ where: userDateFilter });
+    const totalVisitorsGlobal = await prisma.visitor.count({ where: userDateFilter });
+    const totalSessionsGlobal = totalUsersGlobal + totalVisitorsGlobal;
 
-    const totalUserTimeResult = await prisma.user.aggregate({ _sum: { timeSpentMins: true } });
-    const userTime = totalUserTimeResult._sum.timeSpentMins || 0;
+    const totalUserTimeGlobal = (await prisma.user.aggregate({ _sum: { timeSpentMins: true } }))._sum.timeSpentMins || 0;
+    const totalVisitorTimeGlobal =
+        (await prisma.visitor.aggregate({ _sum: { timeSpentMins: true } }))._sum.timeSpentMins || 0;
+    const avgSessionMinsGlobal =
+        totalSessionsGlobal > 0
+            ? ((totalUserTimeGlobal + totalVisitorTimeGlobal) / totalSessionsGlobal).toFixed(1)
+            : "0.0";
 
-    const totalVisitorTimeResult = await prisma.visitor.aggregate({ _sum: { timeSpentMins: true } });
-    const visitorTime = totalVisitorTimeResult._sum.timeSpentMins || 0;
+    const pwaGlobal =
+        (await prisma.user.count({ where: { platform: "PWA", ...userDateFilter } })) +
+        (await prisma.visitor.count({ where: { platform: "PWA", ...userDateFilter } }));
+    const webGlobal =
+        (await prisma.user.count({ where: { platform: "WEB", ...userDateFilter } })) +
+        (await prisma.visitor.count({ where: { platform: "WEB", ...userDateFilter } }));
 
-    const totalPlatformTime = userTime + visitorTime;
-    const avgSessionMins = totalSessionsCount > 0 ? (totalPlatformTime / totalSessionsCount).toFixed(1) : "0.0";
+    const onlineUsersGlobal = await prisma.user.count({ where: { updatedAt: { gte: fiveMinutesAgo } } });
+    const onlineVisitorsGlobal = await prisma.visitor.count({ where: { updatedAt: { gte: fiveMinutesAgo } } });
+    const totalOnlineGlobal = onlineUsersGlobal + onlineVisitorsGlobal;
 
-    const pwaUsersCount = await prisma.user.count({ where: { platform: "PWA", ...userDateFilter } });
-    const pwaVisitorsCount = await prisma.visitor.count({ where: { platform: "PWA", ...userDateFilter } });
-    const totalPwa = pwaUsersCount + pwaVisitorsCount;
+    // ================= מדדי ליבה לקהילה (Community) =================
+    const commUserBaseWhere = { id: { in: communityMemberIds } };
+    const totalAllTimeCommunityUsers = isCommunityMode
+        ? await prisma.user.count({ where: commUserBaseWhere })
+        : 0;
+    const totalSessionsCommunity = isCommunityMode
+        ? await prisma.user.count({ where: { ...commUserBaseWhere, ...userDateFilter } })
+        : 0;
+    const totalTimeCommunity = isCommunityMode
+        ? (
+              await prisma.user.aggregate({
+                  where: commUserBaseWhere,
+                  _sum: { timeSpentMins: true },
+              })
+          )._sum.timeSpentMins || 0
+        : 0;
+    const avgSessionMinsCommunity =
+        totalSessionsCommunity > 0 ? (totalTimeCommunity / totalSessionsCommunity).toFixed(1) : "0.0";
+    const pwaCommunity = isCommunityMode
+        ? await prisma.user.count({ where: { ...commUserBaseWhere, platform: "PWA", ...userDateFilter } })
+        : 0;
+    const webCommunity = isCommunityMode
+        ? await prisma.user.count({ where: { ...commUserBaseWhere, platform: "WEB", ...userDateFilter } })
+        : 0;
+    const onlineCommunity = isCommunityMode
+        ? await prisma.user.count({ where: { ...commUserBaseWhere, updatedAt: { gte: fiveMinutesAgo } } })
+        : 0;
 
-    const webUsersCount = await prisma.user.count({ where: { platform: "WEB", ...userDateFilter } });
-    const webVisitorsCount = await prisma.visitor.count({ where: { platform: "WEB", ...userDateFilter } });
-    const totalWeb = webUsersCount + webVisitorsCount;
-
-    const onlineUsers = await prisma.user.count({ where: { updatedAt: { gte: fiveMinutesAgo } } });
-    const onlineVisitors = await prisma.visitor.count({ where: { updatedAt: { gte: fiveMinutesAgo } } });
-    const totalOnlineNow = onlineUsers + onlineVisitors;
-
-    // ================= שליפת כל הגרעינים והסטטיסטיקות =================
+    // ================= שליפת כל הגרעינים והעשרתם =================
     const allPointsWithStats = await prisma.point.findMany({
         include: {
             user: { select: { id: true, name: true, email: true } },
@@ -200,8 +359,7 @@ export default async function AdminDashboard({
         orderBy: { createdAt: "desc" },
     });
 
-    // העשרת כל גרעין עם ספירת תתי-גרעינים ומדדים מצטברים
-    const enrichedPoints = allPointsWithStats.map((p) => {
+    const enrichedAllPoints = allPointsWithStats.map((p) => {
         const cleanName = (p.name || "").trim().toLowerCase();
         const createdSeeds = allPointsWithStats.filter(
             (other) =>
@@ -228,204 +386,205 @@ export default async function AdminDashboard({
         };
     });
 
-    // סיכום כללי (כל הזמנים) לכל המערכת
-    const nonSupportAllTime = enrichedPoints.filter((p) => p.category !== "chai_support");
-    const globalTotals = nonSupportAllTime.reduce(
-        (acc, p) => {
-            acc.seeds += 1;
-            acc.views += p.allTimeViews;
-            acc.saves += p.allTimeSaves;
-            acc.shares += p.allTimeShares;
-            acc.clicks += p.allTimeClicks;
-            acc.joins += p.allTimeJoins;
-            return acc;
-        },
-        { seeds: 0, views: 0, saves: 0, shares: 0, clicks: 0, joins: 0 }
-    );
+    const communityPoints = isCommunityMode && activeCommunity
+        ? enrichedAllPoints.filter((p) => p.communityId === activeCommunity.id)
+        : enrichedAllPoints;
 
-    // ================= מודאל פירוט גרעין ספציפי =================
-    const inspectedPoint = inspectPointId
-        ? enrichedPoints.find((p) => p.id === inspectPointId) || null
-        : null;
+    const scopedPoints = isCommunityMode ? communityPoints : enrichedAllPoints;
 
-    let inspectedPointLogs: { createdAt: Date; action: string; country: string | null }[] = [];
-    if (inspectedPoint) {
-        inspectedPointLogs = await prisma.pointActionLog.findMany({
-            where: { pointId: inspectedPoint.id },
-            select: { createdAt: true, action: true, country: true },
-            orderBy: { createdAt: "asc" },
-        });
-    }
+    // סיכומי מבט-על (כל הזמנים)
+    const calcOverviewTotals = (list: typeof enrichedAllPoints) =>
+        list
+            .filter((p) => p.category !== "chai_support")
+            .reduce(
+                (acc, p) => {
+                    acc.seeds += 1;
+                    acc.views += p.allTimeViews;
+                    acc.saves += p.allTimeSaves;
+                    acc.shares += p.allTimeShares;
+                    acc.clicks += p.allTimeClicks;
+                    acc.joins += p.allTimeJoins;
+                    acc.createdSeeds += p.createdSeeds;
+                    return acc;
+                },
+                { seeds: 0, views: 0, saves: 0, shares: 0, clicks: 0, joins: 0, createdSeeds: 0 }
+            );
 
-    // נתוני 30 יום ומדינות עבור הגרעין הנבדק
-    const inspectedChart30: { dateStr: string; count: number }[] = [];
-    const inspectedCountries: { country: string; count: number; percent: number }[] = [];
-    if (inspectedPoint) {
-        const baseToday = new Date();
-        baseToday.setHours(0, 0, 0, 0);
-        for (let i = 29; i >= 0; i--) {
-            const d = new Date(baseToday);
-            d.setDate(d.getDate() - i);
-            const nextD = new Date(d);
-            nextD.setDate(d.getDate() + 1);
-            const cnt = inspectedPointLogs.filter((l) => l.createdAt >= d && l.createdAt < nextD).length;
-            inspectedChart30.push({ dateStr: `${d.getDate()}/${d.getMonth() + 1}`, count: cnt });
-        }
+    const overviewTotals = calcOverviewTotals(scopedPoints);
 
-        const cMap: Record<string, number> = {};
-        inspectedPointLogs.forEach((l) => {
-            const c = l.country || "IL";
-            cMap[c] = (cMap[c] || 0) + 1;
-        });
-        const totalL = inspectedPointLogs.length || 1;
-        Object.entries(cMap)
-            .sort((a, b) => b[1] - a[1])
-            .forEach(([country, count]) => {
-                inspectedCountries.push({
-                    country,
-                    count,
-                    percent: Math.round((count / totalL) * 100),
-                });
-            });
-    }
+    // ================= סטטיסטיקות קטגוריות (עולם + קהילה) =================
+    const globalCatData = computeCategoryStats(enrichedAllPoints, startDate, endDate);
+    const communityCatData = isCommunityMode
+        ? computeCategoryStats(communityPoints, startDate, endDate)
+        : globalCatData;
 
-    // ================= סיכומי תקופה וקטגוריות =================
-    const pointsInDateRange = enrichedPoints.filter((p) => p.createdAt >= startDate && p.createdAt < endDate);
-    const totalPointsCount = pointsInDateRange.length;
-
-    let totalViewsAll = 0;
-    let totalSavesAll = 0;
-    let totalClicksAll = 0;
-
-    const categoryKeys = ["leaf", "star", "triangle", "circle", "chai"];
-    const categoryStatsMap: Record<string, any> = {};
-
-    categoryKeys.forEach((k) => {
-        categoryStatsMap[k] = {
-            key: k,
-            pointsCount: 0,
-            views: 0,
-            saves: 0,
-            clicks: 0,
-            totalInteractions: 0,
-            uniqueUsersSet: new Set<string>(),
-        };
-    });
-
-    enrichedPoints.forEach((p) => {
-        const cat = categoryStatsMap[p.category] ? p.category : "leaf";
-        const vCount = p.viewedBy.length;
-        const sCount = p.savedBy.length;
-        const cCount = p.linkClicks || 0;
-
-        totalViewsAll += vCount;
-        totalSavesAll += sCount;
-        totalClicksAll += cCount;
-
-        if (p.createdAt >= startDate && p.createdAt < endDate) {
-            categoryStatsMap[cat].pointsCount += 1;
-        }
-
-        categoryStatsMap[cat].views += vCount;
-        categoryStatsMap[cat].saves += sCount;
-        categoryStatsMap[cat].clicks += cCount;
-        categoryStatsMap[cat].totalInteractions += vCount + sCount + cCount;
-
-        if (p.userId) categoryStatsMap[cat].uniqueUsersSet.add(p.userId);
-        p.viewedBy.forEach((v) => categoryStatsMap[cat].uniqueUsersSet.add(v.userId));
-        p.savedBy.forEach((s) => categoryStatsMap[cat].uniqueUsersSet.add(s.userId));
-    });
-
-    const grandTotalInteractions = totalViewsAll + totalSavesAll + totalClicksAll;
-
-    const categoryStats = categoryKeys.map((k) => {
-        const item = categoryStatsMap[k];
-        const percentage =
-            grandTotalInteractions > 0
-                ? Math.round((item.totalInteractions / grandTotalInteractions) * 100)
-                : totalPointsCount > 0
-                    ? Math.round((item.pointsCount / totalPointsCount) * 100)
-                    : 0;
-
-        return { ...item, meta: CATEGORY_META[k], uniqueUsers: item.uniqueUsersSet.size, percentage };
-    });
-
-    // יומן פעילויות בתקופה
-    const logsInDateRange = await prisma.pointActionLog.findMany({
+    // ================= יומן פעילויות ומדינות =================
+    const logsInDateRangeGlobal = await prisma.pointActionLog.findMany({
         where: { createdAt: { gte: startDate, lt: endDate } },
-        select: { createdAt: true, country: true, action: true },
+        select: { createdAt: true, country: true, action: true, pointId: true },
     });
 
-    const dayNamesHe = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
-    const chartData: { label: string; dateStr: string; count: number; fullDate: Date }[] = [];
+    const communityPointIdsSet = new Set(communityPoints.map((p) => p.id));
+    const logsInDateRangeCommunity = isCommunityMode
+        ? logsInDateRangeGlobal.filter((l) => communityPointIdsSet.has(l.pointId))
+        : logsInDateRangeGlobal;
 
-    const currentDayForChart = new Date(startDate);
-    currentDayForChart.setHours(0, 0, 0, 0);
-    const endDayForChart = new Date(endDate);
-
-    while (currentDayForChart < endDayForChart) {
-        const nextD = new Date(currentDayForChart);
-        nextD.setDate(currentDayForChart.getDate() + 1);
-
-        let legacyActivity = 0;
-        enrichedPoints.forEach((p) => {
-            if (p.createdAt >= currentDayForChart && p.createdAt < nextD) legacyActivity++;
-            p.viewedBy.forEach((v) => {
-                if (v.viewedAt >= currentDayForChart && v.viewedAt < nextD) legacyActivity++;
-            });
-            p.savedBy.forEach((s) => {
-                if (s.savedAt >= currentDayForChart && s.savedAt < nextD) legacyActivity++;
-            });
-        });
-
-        const logsActivity = logsInDateRange.filter(
-            (log) => log.createdAt >= currentDayForChart && log.createdAt < nextD
-        ).length;
-
-        chartData.push({
-            label: `יום ${dayNamesHe[currentDayForChart.getDay()]}`,
-            dateStr: `${currentDayForChart.getDate()}/${currentDayForChart.getMonth() + 1}`,
-            fullDate: new Date(currentDayForChart),
-            count: legacyActivity + logsActivity,
-        });
-
-        currentDayForChart.setDate(currentDayForChart.getDate() + 1);
-    }
-
-    const maxDailyCount = Math.max(...chartData.map((d) => d.count), 1);
-
-    const usersInDateRange = await prisma.user.findMany({
+    const usersInDateRangeGlobal = await prisma.user.findMany({
         where: userDateFilter,
         select: { country: true },
     });
+    const usersInDateRangeCommunity = isCommunityMode
+        ? await prisma.user.findMany({
+              where: { ...commUserBaseWhere, ...userDateFilter },
+              select: { country: true },
+          })
+        : [];
 
-    const countryCounts: Record<string, number> = {};
-    usersInDateRange.forEach((u) => {
-        const c = u.country || "IL";
-        countryCounts[c] = (countryCounts[c] || 0) + 1;
+    const buildCountries = (
+        userRows: { country: string | null }[],
+        logRows: { country: string | null }[]
+    ) => {
+        const counts: Record<string, number> = {};
+        userRows.forEach((u) => {
+            const c = u.country || "IL";
+            counts[c] = (counts[c] || 0) + 1;
+        });
+        logRows.forEach((l) => {
+            const c = l.country || "IL";
+            counts[c] = (counts[c] || 0) + 1;
+        });
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+        return { top5: sorted.slice(0, 5), others: sorted.slice(5) };
+    };
+
+    const globalCountries = buildCountries(usersInDateRangeGlobal, logsInDateRangeGlobal);
+    const communityCountries = isCommunityMode
+        ? buildCountries(usersInDateRangeCommunity, logsInDateRangeCommunity)
+        : globalCountries;
+
+    // ================= נתוני מאקרו עולמיים (לכרטיסי הרשת העולמית + מצב העולם היהודי) =================
+    const allGlobalLogs = isCommunityMode
+        ? await prisma.pointActionLog.findMany({
+              select: { country: true, createdAt: true, pointId: true },
+          })
+        : [];
+
+    const nonSupportAllTime = enrichedAllPoints.filter((p) => p.category !== "chai_support");
+    const uniqueGlobalCountries = new Set<string>();
+    allGlobalLogs.forEach((l) => {
+        if (l.country) uniqueGlobalCountries.add(l.country.toUpperCase());
     });
-    logsInDateRange.forEach((log) => {
-        const c = log.country || "IL";
-        countryCounts[c] = (countryCounts[c] || 0) + 1;
+    if (uniqueGlobalCountries.size === 0) uniqueGlobalCountries.add("IL");
+
+    const thirtyDaysAgoMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const sixtyDaysAgoMs = Date.now() - 60 * 24 * 60 * 60 * 1000;
+    const pointCategoryMap = new Map<number, string>();
+    nonSupportAllTime.forEach((p) => pointCategoryMap.set(p.id, p.category));
+
+    const categoryActivity: Record<string, { total: number; recent30: number; prev30: number }> = {
+        leaf: { total: 0, recent30: 0, prev30: 0 },
+        star: { total: 0, recent30: 0, prev30: 0 },
+        triangle: { total: 0, recent30: 0, prev30: 0 },
+        circle: { total: 0, recent30: 0, prev30: 0 },
+        chai: { total: 0, recent30: 0, prev30: 0 },
+    };
+
+    let totalGlobalParticipants = 0;
+    nonSupportAllTime.forEach((p) => {
+        const ptsActivity =
+            p.allTimeViews + p.allTimeSaves + p.allTimeJoins + p.allTimeShares + p.allTimeClicks;
+        totalGlobalParticipants += ptsActivity;
+        if (categoryActivity[p.category]) {
+            categoryActivity[p.category].total += Math.max(1, ptsActivity);
+        }
     });
 
-    const sortedCountries = Object.entries(countryCounts).sort((a, b) => b[1] - a[1]);
-    const top5Countries = sortedCountries.slice(0, 5);
-    const otherCountries = sortedCountries.slice(5);
+    allGlobalLogs.forEach((l) => {
+        const cat = pointCategoryMap.get(l.pointId);
+        if (!cat || !categoryActivity[cat]) return;
+        const ts = new Date(l.createdAt).getTime();
+        if (ts >= thirtyDaysAgoMs) categoryActivity[cat].recent30 += 1;
+        else if (ts >= sixtyDaysAgoMs) categoryActivity[cat].prev30 += 1;
+    });
+
+    const categoryTrends = Object.entries(categoryActivity)
+        .map(([category, stats]) => ({
+            category,
+            total: stats.total,
+            isTrendingUp: stats.recent30 >= stats.prev30,
+        }))
+        .sort((a, b) => b.total - a.total);
+
+    const recentPointsCount = nonSupportAllTime.filter(
+        (p) => new Date(p.createdAt).getTime() >= sixtyDaysAgoMs
+    ).length;
+    const olderPointsCount = Math.max(1, nonSupportAllTime.length - recentPointsCount);
+    const annualGrowthPct = Math.min(
+        240,
+        Math.max(12, Math.round((recentPointsCount / olderPointsCount) * 100))
+    );
+
+    const macroGlobalStats = {
+        year: new Date().getFullYear(),
+        totalParticipants: totalGlobalParticipants,
+        countriesCount: uniqueGlobalCountries.size,
+        totalSeeds: nonSupportAllTime.length,
+        totalInitiatives: nonSupportAllTime.filter((p) => p.category === "chai").length,
+        leadingCategory: categoryTrends[0]?.category || "chai",
+        annualGrowthPct,
+        categoryTrends,
+    };
+
+    // ================= גרף יומי (רק לתצוגת מנהל מערכת) =================
+    const dayNamesHe = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
+    const chartData: { label: string; dateStr: string; count: number }[] = [];
+    if (!isCommunityMode) {
+        const currentDay = new Date(startDate);
+        currentDay.setHours(0, 0, 0, 0);
+        while (currentDay < endDate) {
+            const nextD = new Date(currentDay);
+            nextD.setDate(currentDay.getDate() + 1);
+
+            let legacyActivity = 0;
+            enrichedAllPoints.forEach((p) => {
+                if (p.createdAt >= currentDay && p.createdAt < nextD) legacyActivity++;
+                p.viewedBy.forEach((v) => {
+                    if (v.viewedAt >= currentDay && v.viewedAt < nextD) legacyActivity++;
+                });
+                p.savedBy.forEach((s) => {
+                    if (s.savedAt >= currentDay && s.savedAt < nextD) legacyActivity++;
+                });
+            });
+
+            const logsActivity = logsInDateRangeGlobal.filter(
+                (log) => log.createdAt >= currentDay && log.createdAt < nextD
+            ).length;
+
+            chartData.push({
+                label: `יום ${dayNamesHe[currentDay.getDay()]}`,
+                dateStr: `${currentDay.getDate()}/${currentDay.getMonth() + 1}`,
+                count: legacyActivity + logsActivity,
+            });
+
+            currentDay.setDate(currentDay.getDate() + 1);
+        }
+    }
+    const maxDailyCount = Math.max(...chartData.map((d) => d.count), 1);
 
     // ================= שליפת וסינון משתמשים =================
     const shouldFetchAllUsers = userScope === "all" || Boolean(userSearchQuery);
     const users = await prisma.user.findMany({
         where: {
+            ...(isCommunityMode ? commUserBaseWhere : {}),
             ...(shouldFetchAllUsers ? {} : userDateFilter),
             ...(userSearchQuery
                 ? {
-                    OR: [
-                        { name: { contains: userSearchQuery, mode: "insensitive" } },
-                        { email: { contains: userSearchQuery, mode: "insensitive" } },
-                        { country: { contains: userSearchQuery, mode: "insensitive" } },
-                    ],
-                }
+                      OR: [
+                          { name: { contains: userSearchQuery, mode: "insensitive" } },
+                          { email: { contains: userSearchQuery, mode: "insensitive" } },
+                          { country: { contains: userSearchQuery, mode: "insensitive" } },
+                      ],
+                  }
                 : {}),
         },
         select: {
@@ -444,7 +603,7 @@ export default async function AdminDashboard({
     });
 
     // ================= סינון ודירוג גרעינים =================
-    let filteredAdminPoints = [...enrichedPoints];
+    let filteredAdminPoints = [...scopedPoints];
 
     if (filterCat) {
         filteredAdminPoints = filteredAdminPoints.filter((p) => p.category === filterCat);
@@ -479,68 +638,281 @@ export default async function AdminDashboard({
     const isFilteringPoints = Boolean(searchQuery || sortMode || filterCat);
     const displayedAdminPoints = isFilteringPoints
         ? filteredAdminPoints.slice(0, 40)
-        : [...enrichedPoints]
-            .filter((p) => p.category !== "chai_support")
-            .sort(
-                (a, b) =>
-                    b.allTimeSaves * 2 +
-                    b.allTimeShares * 2 +
-                    b.allTimeClicks +
-                    b.allTimeViews -
-                    (a.allTimeSaves * 2 + a.allTimeShares * 2 + a.allTimeClicks + a.allTimeViews)
-            )
-            .slice(0, 6);
+        : [...scopedPoints]
+              .filter((p) => p.category !== "chai_support")
+              .sort(
+                  (a, b) =>
+                      b.allTimeSaves * 2 +
+                      b.allTimeShares * 2 +
+                      b.allTimeClicks +
+                      b.allTimeViews -
+                      (a.allTimeSaves * 2 + a.allTimeShares * 2 + a.allTimeClicks + a.allTimeViews)
+              )
+              .slice(0, 6);
 
     // ================= Server Actions =================
     async function deletePointAction(formData: FormData) {
         "use server";
         const currentSession = await auth();
-        const adminCheck = await prisma.user.findUnique({ where: { id: currentSession?.user?.id } });
-        if (!adminCheck?.isAdmin) return;
+        if (!currentSession?.user?.id) return;
 
+        const adminCheck = await prisma.user.findUnique({
+            where: { id: currentSession.user.id },
+            select: { isAdmin: true },
+        });
         const pointId = Number(formData.get("pointId"));
-        if (pointId) {
-            const target = await prisma.point.findUnique({ where: { id: pointId } });
-            if (target) {
-                await prisma.point.updateMany({
-                    where: { parentId: pointId },
-                    data: { parentId: target.parentId },
-                });
-                await prisma.point.delete({ where: { id: pointId } });
-            }
-            revalidatePath("/admin");
+        if (!pointId) return;
+
+        const target = await prisma.point.findUnique({ where: { id: pointId } });
+        if (!target) return;
+
+        let canDelete = Boolean(adminCheck?.isAdmin);
+        if (!canDelete && target.communityId) {
+            const m = await prisma.communityMember.findFirst({
+                where: { userId: currentSession.user.id, communityId: target.communityId, role: "ADMIN" },
+            });
+            canDelete = Boolean(m);
         }
+        if (!canDelete) return;
+
+        await prisma.point.updateMany({
+            where: { parentId: pointId },
+            data: { parentId: target.parentId },
+        });
+        await prisma.point.delete({ where: { id: pointId } });
+        revalidatePath("/admin");
     }
 
     async function deleteCommentAction(formData: FormData) {
         "use server";
         const currentSession = await auth();
-        const adminCheck = await prisma.user.findUnique({ where: { id: currentSession?.user?.id } });
-        if (!adminCheck?.isAdmin) return;
+        if (!currentSession?.user?.id) return;
 
+        const adminCheck = await prisma.user.findUnique({
+            where: { id: currentSession.user.id },
+            select: { isAdmin: true },
+        });
         const commentId = Number(formData.get("commentId"));
-        if (commentId) {
-            await prisma.comment.delete({ where: { id: commentId } });
-            revalidatePath("/admin");
+        if (!commentId) return;
+
+        const targetComment = await prisma.comment.findUnique({
+            where: { id: commentId },
+            include: { point: { select: { communityId: true } } },
+        });
+        if (!targetComment) return;
+
+        let canDelete = Boolean(adminCheck?.isAdmin);
+        if (!canDelete && targetComment.point?.communityId) {
+            const m = await prisma.communityMember.findFirst({
+                where: {
+                    userId: currentSession.user.id,
+                    communityId: targetComment.point.communityId,
+                    role: "ADMIN",
+                },
+            });
+            canDelete = Boolean(m);
         }
+        if (!canDelete) return;
+
+        await prisma.comment.delete({ where: { id: commentId } });
+        revalidatePath("/admin");
     }
 
-    const avgTimeRingPercent = Math.min(100, Math.round((Number(avgSessionMins) / 15) * 100));
+    const avgTimeRingGlobal = Math.min(100, Math.round((Number(avgSessionMinsGlobal) / 15) * 100));
+    const avgTimeRingCommunity = Math.min(100, Math.round((Number(avgSessionMinsCommunity) / 15) * 100));
 
-    // חישובי סיכום עבור המשתמש שבמודאל
     const modalUserTotals = modalUser
         ? modalUser.points.reduce(
-            (acc, mp) => {
-                acc.views += Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
-                acc.saves += mp._count.savedBy || 0;
-                acc.shares += mp.analytics?.shares || 0;
-                acc.clicks += mp.analytics?.clicks || mp.linkClicks || 0;
-                acc.joins += mp.analytics?.joins || 0;
-                return acc;
-            },
-            { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0 }
-        )
+              (acc, mp) => {
+                  acc.views += Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
+                  acc.saves += mp._count.savedBy || 0;
+                  acc.shares += mp.analytics?.shares || 0;
+                  acc.clicks += mp.analytics?.clicks || mp.linkClicks || 0;
+                  acc.joins += mp.analytics?.joins || 0;
+                  return acc;
+              },
+              { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0 }
+          )
         : null;
+
+    // פונקציית עזר לתצוגת קוביית מדינות
+    const renderCountriesBox = (
+        title: string,
+        data: { top5: [string, number][]; others: [string, number][] },
+        accentBorder = "border-blue-500/30"
+    ) => (
+        <div className={`bg-gradient-to-b from-[#141418] to-[#0c0c0f] border ${accentBorder} rounded-2xl p-5 shadow-xl h-full`}>
+            <h3 className="text-base font-bold text-blue-400 mb-4 flex items-center gap-2">
+                <span>🌍</span> {title}
+            </h3>
+            {data.top5.length === 0 ? (
+                <p className="text-gray-400 text-sm">אין נתוני משתמשים בטווח זמן זה.</p>
+            ) : (
+                <>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                        {data.top5.map(([country, count]) => (
+                            <div
+                                key={country}
+                                className="bg-black/50 border border-gray-800 p-2.5 rounded-xl flex items-center justify-between shadow-sm"
+                            >
+                                <span className="text-lg">{getFlagEmoji(country)}</span>
+                                <span className="text-xs font-bold text-gray-300 truncate px-1">{country}</span>
+                                <span className="text-base font-black text-blue-400">{count}</span>
+                            </div>
+                        ))}
+                    </div>
+
+                    {data.others.length > 0 && (
+                        <details className="mt-3 border-t border-gray-800/60 pt-2.5 text-xs">
+                            <summary className="cursor-pointer text-gray-400 hover:text-blue-400 font-bold select-none">
+                                הצג עוד ({data.others.length} מדינות)
+                            </summary>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 mt-3">
+                                {data.others.map(([country, count]) => (
+                                    <div
+                                        key={country}
+                                        className="bg-black/30 border border-gray-800/80 p-2 rounded-lg flex items-center justify-between"
+                                    >
+                                        <span>{getFlagEmoji(country)}</span>
+                                        <span className="text-gray-400 truncate flex-1 text-right px-1">{country}</span>
+                                        <span className="font-bold text-blue-400">{count}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </details>
+                    )}
+                </>
+            )}
+        </div>
+    );
+
+    // פונקציית עזר לטבלת קטגוריות
+    const renderCategoriesTable = (title: string, stats: any[], borderClass = "border-yellow-500/30") => (
+        <div className={`bg-gradient-to-b from-[#141418] to-[#0c0c0f] border ${borderClass} rounded-2xl p-5 shadow-xl flex flex-col justify-between overflow-hidden h-full`}>
+            <div>
+                <h3 className="text-base font-bold text-yellow-400 mb-1">{title}</h3>
+                <p className="text-xs text-gray-400 mb-4">סיכום גרעינים, צפיות ושמירות בתקופה הנבחרת</p>
+            </div>
+            <div className="overflow-x-auto border border-gray-800/90 rounded-xl">
+                <table className="w-full text-right text-xs sm:text-sm border-collapse">
+                    <thead>
+                        <tr className="bg-black/60 text-gray-400 border-b border-gray-800 text-[11px]">
+                            <th className="p-2.5">קטגוריה</th>
+                            <th className="p-2.5 text-center">גרעינים 🌱</th>
+                            <th className="p-2.5 text-center">משתמשים 👥</th>
+                            <th className="p-2.5 text-center">צפיות 👀</th>
+                            <th className="p-2.5 text-center">שמירות 🌟</th>
+                            <th className="p-2.5 text-center">קליקים 🔗</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {stats.map((cat) => (
+                            <tr key={cat.key} className="border-b border-gray-800/50 hover:bg-white/[0.02]">
+                                <td className="p-2.5 font-bold flex items-center gap-1.5 whitespace-nowrap">
+                                    <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: cat.meta.color }} />
+                                    <img src={cat.meta.icon} alt="" className="w-4 h-4 object-contain" />
+                                    <span>{cat.meta.label}</span>
+                                </td>
+                                <td className="p-2.5 text-center font-bold text-white">{cat.pointsCount}</td>
+                                <td className="p-2.5 text-center text-gray-300">{cat.uniqueUsers}</td>
+                                <td className="p-2.5 text-center text-gray-300">{cat.views}</td>
+                                <td className="p-2.5 text-center font-bold text-yellow-400">{cat.saves}</td>
+                                <td className="p-2.5 text-center font-bold text-blue-400">{cat.clicks}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    );
+
+    // פונקציית עזר ל-4 כרטיסי ליבה (משמשת גם לימין וגם לשמאל)
+    const renderCoreKpiGrid = (
+        opts: {
+            onlineTotal: number;
+            onlineUsers: number;
+            onlineVisitors?: number;
+            sessionsTotal: number;
+            pwa: number;
+            web: number;
+            avgMins: string;
+            ringPct: number;
+            interactionsTotal: number;
+            viewsTotal: number;
+            savesTotal: number;
+        },
+        compact = false
+    ) => (
+        <div className={`grid gap-4 ${compact ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 md:grid-cols-2 lg:grid-cols-4"}`}>
+            <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-green-500/40 p-4 rounded-2xl relative shadow-[0_0_25px_rgba(34,197,94,0.08)] flex flex-col justify-between">
+                <div className="flex justify-between items-center">
+                    <span className="text-gray-300 text-xs font-bold">מחוברים כעת (Live)</span>
+                    <span className="relative flex h-3 w-3">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
+                    </span>
+                </div>
+                <div className="my-2.5">
+                    <span className="text-4xl font-black text-green-400">{opts.onlineTotal}</span>
+                    <span className="text-xs text-gray-400 mr-2">פעילים כעת</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-gray-400 pt-2.5 border-t border-gray-800/80">
+                    <span>👤 רשומים: <strong className="text-white">{opts.onlineUsers}</strong></span>
+                    {opts.onlineVisitors !== undefined && (
+                        <span>👀 אורחים: <strong className="text-white">{opts.onlineVisitors}</strong></span>
+                    )}
+                </div>
+            </div>
+
+            <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 p-4 rounded-2xl flex flex-col justify-between">
+                <span className="text-gray-300 text-xs font-bold">מבקרים בטווח הנבחר</span>
+                <div className="my-2.5">
+                    <span className="text-3xl font-black text-yellow-400">{opts.sessionsTotal.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-gray-400 pt-2.5 border-t border-gray-800/80">
+                    <span>📱 אפליקציה: <strong className="text-yellow-400">{opts.pwa}</strong></span>
+                    <span>💻 אתר: <strong className="text-white">{opts.web}</strong></span>
+                </div>
+            </div>
+
+            <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 p-4 rounded-2xl flex items-center justify-between">
+                <div className="flex flex-col justify-between h-full">
+                    <span className="text-gray-300 text-xs font-bold">ממוצע שהות (כולל)</span>
+                    <div className="my-2">
+                        <span className="text-2xl font-black text-yellow-400">{opts.avgMins}</span>
+                        <span className="text-xs text-gray-300 mr-1">דקות</span>
+                    </div>
+                </div>
+                <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
+                    <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
+                        <circle cx="18" cy="18" r="15.915" fill="transparent" stroke="#27272a" strokeWidth="3.5" />
+                        <circle
+                            cx="18"
+                            cy="18"
+                            r="15.915"
+                            fill="transparent"
+                            stroke="#fbbf24"
+                            strokeWidth="3.5"
+                            strokeDasharray={`${opts.ringPct} ${100 - opts.ringPct}`}
+                            strokeLinecap="round"
+                        />
+                    </svg>
+                    <span className="absolute text-[10px] font-bold text-yellow-400">{opts.avgMins}m</span>
+                </div>
+            </div>
+
+            <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 p-4 rounded-2xl flex flex-col justify-between">
+                <span className="text-gray-300 text-xs font-bold">אינטראקציות בטווח</span>
+                <div className="my-2.5">
+                    <span className="text-3xl font-black text-yellow-400">{opts.interactionsTotal.toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between text-[11px] text-gray-300 pt-2.5 border-t border-gray-800/80">
+                    <span>👀 צפיות: <strong>{opts.viewsTotal}</strong></span>
+                    <span>🌟 שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong></span>
+                </div>
+            </div>
+        </div>
+    );
 
     return (
         <div className="min-h-screen bg-[#070709] text-white p-4 sm:p-8 font-sans" dir="rtl">
@@ -552,7 +924,9 @@ export default async function AdminDashboard({
                     </div>
                     <div>
                         <h1 className="text-2xl sm:text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-l from-yellow-300 via-yellow-500 to-yellow-600">
-                            JSeed - דשבורד ניהול ובקרה
+                            {isCommunityMode && activeCommunity
+                                ? `${activeCommunity.name} - Management and Control`
+                                : "JSeed - Management and Control"}
                         </h1>
                         <p className="text-gray-400 text-sm mt-0.5">
                             מציג נתונים מ- {startDate.toLocaleDateString("he-IL")} עד {endDate.toLocaleDateString("he-IL")}
@@ -585,22 +959,25 @@ export default async function AdminDashboard({
                     <div className="flex bg-black/60 border border-gray-800 rounded-xl p-1 justify-between shadow-inner overflow-x-auto shrink-0">
                         <Link
                             href={buildUrl({ rangeType: "week", offset: 0 })}
-                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${rangeType === "week" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                                }`}
+                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+                                rangeType === "week" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                            }`}
                         >
                             שבוע
                         </Link>
                         <Link
                             href={buildUrl({ rangeType: "month", offset: 0 })}
-                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${rangeType === "month" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                                }`}
+                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+                                rangeType === "month" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                            }`}
                         >
                             חודש
                         </Link>
                         <Link
                             href={buildUrl({ rangeType: "year", offset: 0 })}
-                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${rangeType === "year" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
-                                }`}
+                            className={`whitespace-nowrap px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+                                rangeType === "year" ? "bg-yellow-500 text-black shadow-md" : "text-gray-400 hover:text-white"
+                            }`}
                         >
                             שנה
                         </Link>
@@ -620,636 +997,900 @@ export default async function AdminDashboard({
             </div>
 
             <div className="max-w-7xl mx-auto space-y-8">
-                {/* 🌟 רצועת מבט-על כללי (כל הזמנים) */}
+                {/* בורר תצוגת קהילות (למנהל מערכת או למנהל של מספר קהילות) */}
+                {(isSystemAdmin || allCommunitiesForSwitcher.length > 1) && (
+                    <div className="flex flex-wrap items-center gap-2 bg-[#111115] border border-gray-800 p-2.5 rounded-2xl">
+                        <span className="text-xs font-bold text-gray-400 px-2">תצוגה:</span>
+                        {isSystemAdmin && (
+                            <Link
+                                href={buildUrl({ communityId: null, showUser: null, q: "", userQ: "" })}
+                                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                                    !isCommunityMode
+                                        ? "bg-yellow-500 text-black shadow"
+                                        : "bg-black/50 text-gray-300 border border-gray-800 hover:border-yellow-500/40"
+                                }`}
+                            >
+                                🌐 מבט מערכת מלא
+                            </Link>
+                        )}
+                        {allCommunitiesForSwitcher.map((comm) => (
+                            <Link
+                                key={comm.id}
+                                href={buildUrl({ communityId: comm.id, showUser: null, q: "", userQ: "" })}
+                                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
+                                    activeCommunity?.id === comm.id
+                                        ? "bg-yellow-500 text-black shadow"
+                                        : "bg-black/50 text-gray-300 border border-gray-800 hover:border-yellow-500/40"
+                                }`}
+                            >
+                                🏘️ {comm.name}
+                            </Link>
+                        ))}
+                    </div>
+                )}
+
+                {/* 🌟 רצועת מבט-על (כל הזמנים — רק של הקהילה או כל הפלטפורמה) */}
                 <div className="bg-gradient-to-l from-yellow-500/10 via-[#121216] to-[#121216] border border-yellow-500/30 rounded-2xl p-4 sm:p-5 shadow-lg">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                         <span className="text-xs font-extrabold text-yellow-400 tracking-wide">
-                            🌐 מבט-על כללי על הפלטפורמה (כל הזמנים)
+                            {isCommunityMode && activeCommunity
+                                ? `🏘️ מבט-על · קהילת ${activeCommunity.name} (כל הזמנים)`
+                                : "🌐 מבט-על כללי על הפלטפורמה (כל הזמנים)"}
                         </span>
-                        <span className="text-[11px] text-gray-400">נתונים מצטברים מכלל הגרעינים והמשתמשים</span>
+                        <span className="text-[11px] text-gray-400">
+                            {isCommunityMode
+                                ? "נתונים מצטברים של הקהילה שלך בלבד"
+                                : "נתונים מצטברים מכלל הגרעינים והמשתמשים"}
+                        </span>
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-center">
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
-                            <div className="text-lg font-black text-white">{totalAllTimeUsers.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">משתמשים רשומים</div>
+                            <div className="text-lg font-black text-white">
+                                {(isCommunityMode ? totalAllTimeCommunityUsers : totalAllTimeUsers).toLocaleString()}
+                            </div>
+                            <div className="text-[10px] text-gray-400">
+                                {isCommunityMode ? "חברי קהילה" : "משתמשים רשומים"}
+                            </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
-                            <div className="text-lg font-black text-yellow-400">{globalTotals.seeds.toLocaleString()}</div>
+                            <div className="text-lg font-black text-yellow-400">{overviewTotals.seeds.toLocaleString()}</div>
                             <div className="text-[10px] text-gray-400">סה״כ גרעינים</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
-                            <div className="text-lg font-black text-white">{globalTotals.views.toLocaleString()}</div>
+                            <div className="text-lg font-black text-white">{overviewTotals.views.toLocaleString()}</div>
                             <div className="text-[10px] text-gray-400">👁️ צפיות</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
-                            <div className="text-lg font-black text-yellow-400">{globalTotals.saves.toLocaleString()}</div>
+                            <div className="text-lg font-black text-yellow-400">{overviewTotals.saves.toLocaleString()}</div>
                             <div className="text-[10px] text-gray-400">⭐ שמירות</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
-                            <div className="text-lg font-black text-yellow-200">{globalTotals.shares.toLocaleString()}</div>
+                            <div className="text-lg font-black text-yellow-200">{overviewTotals.shares.toLocaleString()}</div>
                             <div className="text-[10px] text-gray-400">📤 שיתופים</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
-                            <div className="text-lg font-black text-blue-400">{globalTotals.clicks.toLocaleString()}</div>
+                            <div className="text-lg font-black text-blue-400">{overviewTotals.clicks.toLocaleString()}</div>
                             <div className="text-[10px] text-gray-400">🔗 כניסות לאתר</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl col-span-2 sm:col-span-1">
-                            <div className="text-lg font-black text-green-400">{globalTotals.joins.toLocaleString()}</div>
+                            <div className="text-lg font-black text-green-400">{overviewTotals.joins.toLocaleString()}</div>
                             <div className="text-[10px] text-gray-400">🤝 השתתפויות</div>
                         </div>
                     </div>
                 </div>
 
+                {/* קודי גישה: קריאה בלבד למנהל קהילה | ניהול ויצירה למנהל מערכת */}
+                {isCommunityMode && activeCommunity ? (
+                    <CommunityCodesCard
+                        community={{
+                            id: activeCommunity.id,
+                            name: activeCommunity.name,
+                            name_en: activeCommunity.name_en,
+                            isPublic: activeCommunity.isPublic,
+                            membersCount: activeCommunity._count.members,
+                            pointsCount: activeCommunity._count.points,
+                            inviteCodes: activeCommunity.inviteCodes,
+                        }}
+                    />
+                ) : (
+                    <AdminCommunitiesSection />
+                )}
 
-                <AdminCommunitiesSection />
-
-
-                {/* 🌟 שורה 1: מדדי ליבה מרכזיים (בתקופה הנבחרת) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-                    <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-green-500/40 p-5 rounded-2xl relative shadow-[0_0_25px_rgba(34,197,94,0.08)] flex flex-col justify-between">
-                        <div className="flex justify-between items-center">
-                            <span className="text-gray-300 text-sm font-bold">מחוברים כעת (Live)</span>
-                            <span className="relative flex h-3.5 w-3.5">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-green-500"></span>
-                            </span>
-                        </div>
-                        <div className="my-3">
-                            <span className="text-5xl font-black text-green-400 drop-shadow-[0_0_10px_rgba(34,197,94,0.3)]">{totalOnlineNow}</span>
-                            <span className="text-xs text-gray-400 mr-2">פעילים כעת</span>
-                        </div>
-                        <div className="flex justify-between text-xs text-gray-400 pt-3 border-t border-gray-800/80">
-                            <span>👤 רשומים: <strong className="text-white">{onlineUsers}</strong></span>
-                            <span>👀 אורחים: <strong className="text-white">{onlineVisitors}</strong></span>
-                        </div>
-                    </div>
-
-                    <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 p-5 rounded-2xl shadow-[0_0_20px_rgba(251,191,36,0.05)] flex flex-col justify-between">
-                        <div className="flex justify-between items-center">
-                            <span className="text-gray-300 text-sm font-bold">מבקרים בטווח הנבחר</span>
-                        </div>
-                        <div className="my-3 flex items-baseline justify-between">
-                            <div>
-                                <span className="text-4xl font-black text-yellow-400">{totalSessionsCount.toLocaleString()}</span>
-                            </div>
-                        </div>
-                        <div className="flex justify-between text-xs text-gray-400 pt-3 border-t border-gray-800/80">
-                            <span>📱 אפליקציה: <strong className="text-yellow-400">{totalPwa}</strong></span>
-                            <span>💻 אתר: <strong className="text-white">{totalWeb}</strong></span>
-                        </div>
-                    </div>
-
-                    <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 p-5 rounded-2xl shadow-[0_0_20px_rgba(251,191,36,0.05)] flex items-center justify-between">
-                        <div className="flex flex-col justify-between h-full">
-                            <span className="text-gray-300 text-sm font-bold">ממוצע שהות (כולל)</span>
-                            <div className="my-2">
-                                <span className="text-3xl font-black text-yellow-400">{avgSessionMins}</span>
-                                <span className="text-sm text-gray-300 mr-1">דקות</span>
-                            </div>
-                        </div>
-                        <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
-                            <svg className="w-full h-full -rotate-90" viewBox="0 0 36 36">
-                                <circle cx="18" cy="18" r="15.915" fill="transparent" stroke="#27272a" strokeWidth="3.5" />
-                                <circle
-                                    cx="18"
-                                    cy="18"
-                                    r="15.915"
-                                    fill="transparent"
-                                    stroke="#fbbf24"
-                                    strokeWidth="3.5"
-                                    strokeDasharray={`${avgTimeRingPercent} ${100 - avgTimeRingPercent}`}
-                                    strokeLinecap="round"
-                                />
-                            </svg>
-                            <span className="absolute text-[11px] font-bold text-yellow-400">{avgSessionMins}m</span>
-                        </div>
-                    </div>
-
-                    <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 p-5 rounded-2xl shadow-[0_0_20px_rgba(251,191,36,0.05)] flex flex-col justify-between">
-                        <div className="flex justify-between items-center">
-                            <span className="text-gray-300 text-sm font-bold">אינטראקציות בטווח</span>
-                        </div>
-                        <div className="my-3">
-                            <span className="text-4xl font-black text-yellow-400">{grandTotalInteractions.toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between text-xs text-gray-300 pt-3 border-t border-gray-800/80">
-                            <span>👀 צפיות: <strong>{totalViewsAll}</strong></span>
-                            <span>🌟 שמירות: <strong className="text-yellow-400">{totalSavesAll}</strong></span>
-                        </div>
-                    </div>
-                </div>
-
-                {/* 🌟 שורה 2: חלונית מדינות (Top 5 + All) */}
-                <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-blue-500/30 rounded-2xl p-6 shadow-xl">
-                    <h2 className="text-lg font-bold text-blue-400 mb-4 flex items-center gap-2">
-                        <span>🌍</span> תפוצת משתמשים ופעילויות לפי מדינות ({labelHe} נבחר)
-                    </h2>
-
-                    {top5Countries.length === 0 ? (
-                        <p className="text-gray-400 text-sm">אין נתוני משתמשים בטווח זמן זה.</p>
-                    ) : (
-                        <>
-                            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                                {top5Countries.map(([country, count]) => (
-                                    <div key={country} className="bg-black/50 border border-gray-800 p-3 rounded-xl flex items-center justify-between shadow-sm">
-                                        <span className="text-xl mr-2">{getFlagEmoji(country)}</span>
-                                        <span className="text-sm font-bold text-gray-300 truncate">{country}</span>
-                                        <span className="text-lg font-black text-blue-400 ml-2">{count}</span>
-                                    </div>
-                                ))}
-                            </div>
-
-                            {otherCountries.length > 0 && (
-                                <details className="mt-4 border-t border-gray-800/60 pt-3 text-sm group">
-                                    <summary className="cursor-pointer text-gray-400 hover:text-blue-400 font-bold select-none transition">
-                                        הצג את כל המדינות ({otherCountries.length} נוספות)
-                                    </summary>
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3 mt-4">
-                                        {otherCountries.map(([country, count]) => (
-                                            <div key={country} className="bg-black/30 border border-gray-800/80 p-2.5 rounded-lg flex items-center justify-between hover:border-gray-600 transition">
-                                                <span className="text-base mr-2">{getFlagEmoji(country)}</span>
-                                                <span className="text-xs text-gray-400 truncate flex-1 text-right">{country}</span>
-                                                <span className="text-sm font-bold text-blue-400 ml-2">{count}</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                </details>
-                            )}
-                        </>
-                    )}
-                </div>
-
-                {/* 🌟 שורה 3: קטגוריות וגרף דינמי */}
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                    <div className="lg:col-span-7 bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl flex flex-col justify-between overflow-hidden">
-                        <div>
-                            <h2 className="text-lg font-bold text-yellow-400 mb-1">פופולריות לפי קטגוריות</h2>
-                            <p className="text-xs text-gray-400 mb-6">סיכום גרעינים, צפיות ושמירות בתקופה הנבחרת</p>
-                        </div>
-                        <div className="overflow-x-auto border border-gray-800/90 rounded-xl">
-                            <table className="w-full text-right text-sm border-collapse">
-                                <thead>
-                                    <tr className="bg-black/60 text-gray-400 border-b border-gray-800 text-xs">
-                                        <th className="p-3">קטגוריה</th>
-                                        <th className="p-3 text-center">גרעינים 🌱</th>
-                                        <th className="p-3 text-center">משתמשים 👥</th>
-                                        <th className="p-3 text-center">צפיות 👀</th>
-                                        <th className="p-3 text-center">שמירות 🌟</th>
-                                        <th className="p-3 text-center">קליקים 🔗</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {categoryStats.map((cat) => (
-                                        <tr key={cat.key} className="border-b border-gray-800/50 hover:bg-white/[0.02]">
-                                            <td className="p-3 font-bold flex items-center gap-2">
-                                                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cat.meta.color }} />
-                                                <img src={cat.meta.icon} alt="" className="w-5 h-5 object-contain" />
-                                                <span>{cat.meta.label}</span>
-                                            </td>
-                                            <td className="p-3 text-center font-bold text-white">{cat.pointsCount}</td>
-                                            <td className="p-3 text-center text-gray-300">{cat.uniqueUsers}</td>
-                                            <td className="p-3 text-center text-gray-300">{cat.views}</td>
-                                            <td className="p-3 text-center font-bold text-yellow-400">{cat.saves}</td>
-                                            <td className="p-3 text-center font-bold text-blue-400">{cat.clicks}</td>
-                                        </tr>
+                {/* ========================================================================
+                    במצב מנהל קהילה: חיפוש גרעינים שלו + משתמשים שלו + פיצול ימין/שמאל + 4 כרטיסים
+                    ======================================================================== */}
+                {isCommunityMode && activeCommunity ? (
+                    <>
+                        {/* חיפוש ודירוג גרעינים — רק שלו */}
+                        <div id="seed-explorer" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
+                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+                                <div>
+                                    <h2 className="text-xl font-bold text-yellow-400">
+                                        🔍 חיפוש ודירוג גרעינים · {activeCommunity.name}
+                                    </h2>
+                                    <p className="text-xs text-gray-400 mt-0.5">
+                                        מציג רק גרעינים המשויכים לקהילה שלך ({scopedPoints.length} בסה״כ)
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    {[
+                                        { id: "views", label: "👀 הכי נצפים" },
+                                        { id: "saved", label: "🌟 הכי שמורים" },
+                                        { id: "shares", label: "📤 הכי משותפים" },
+                                        { id: "clicks", label: "🔗 כניסות לאתר" },
+                                        { id: "recent", label: "🆕 אחרונים" },
+                                    ].map((s) => (
+                                        <Link
+                                            key={s.id}
+                                            href={buildUrl({ sort: s.id }, "#seed-explorer")}
+                                            scroll={false}
+                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                                                sortMode === s.id
+                                                    ? "bg-yellow-500 text-black border-yellow-400"
+                                                    : "bg-black/60 text-gray-300 border-gray-700"
+                                            }`}
+                                        >
+                                            {s.label}
+                                        </Link>
                                     ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
+                                </div>
+                            </div>
 
-                    <div className="lg:col-span-5 bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-                        <div>
-                            <h2 className="text-lg font-bold text-yellow-400">גרף אינטראקציות יומי</h2>
-                            <p className="text-xs text-gray-400 mb-6">צפיות ושמירות לאורך התקופה ({chartData.length} ימים)</p>
-                        </div>
-                        <div className="flex items-end justify-start gap-1 h-56 pt-8 pb-2 px-1 border-b border-gray-800 overflow-x-auto overflow-y-hidden snap-x custom-scrollbar">
-                            {chartData.map((day, idx) => {
-                                const heightPercent = Math.max(8, Math.round((day.count / maxDailyCount) * 100));
-                                return (
-                                    <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end group min-w-[14px] sm:min-w-[20px] snap-center">
-                                        {(periodDays <= 31 || idx % Math.ceil(periodDays / 15) === 0 || day.count === maxDailyCount) && (
-                                            <span className="text-[9px] font-bold text-yellow-400 mb-1.5 opacity-90">
-                                                {day.count > 0 ? day.count : ""}
-                                            </span>
-                                        )}
-                                        <div
-                                            title={`${day.dateStr}: ${day.count} פעולות`}
-                                            className="w-full max-w-[38px] rounded-t-sm bg-gradient-to-t from-yellow-700/60 via-yellow-500 to-yellow-300 shadow-[0_0_12px_rgba(251,191,36,0.25)] transition-all duration-300 hover:brightness-125 cursor-pointer"
-                                            style={{ height: `${heightPercent}%` }}
-                                        />
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </div>
+                            <form method="GET" action="/admin#seed-explorer" className="flex flex-col sm:flex-row gap-3 mb-6">
+                                <input type="hidden" name="communityId" value={String(activeCommunity.id)} />
+                                <input type="hidden" name="rangeType" value={rangeType} />
+                                <input type="hidden" name="offset" value={offset.toString()} />
+                                {userSearchQuery && <input type="hidden" name="userQ" value={userSearchQuery} />}
+                                {userScope && <input type="hidden" name="userScope" value={userScope} />}
+                                <input
+                                    type="text"
+                                    name="q"
+                                    defaultValue={searchQuery}
+                                    placeholder="חפשי גרעין בקהילה לפי שם, תיאור, כתובת, מעלה או ID..."
+                                    className="flex-1 bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                />
+                                <select
+                                    name="cat"
+                                    defaultValue={filterCat}
+                                    className="bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                >
+                                    <option value="">כל הקטגוריות</option>
+                                    <option value="leaf">קהילה</option>
+                                    <option value="star">רוח</option>
+                                    <option value="triangle">מורשת</option>
+                                    <option value="circle">עסקים</option>
+                                    <option value="chai">יוזמות</option>
+                                </select>
+                                <input type="hidden" name="sort" value={sortMode} />
+                                <button type="submit" className="bg-yellow-500 text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-yellow-400 transition">
+                                    חיפוש
+                                </button>
+                                {isFilteringPoints && (
+                                    <Link
+                                        href={buildUrl({ q: "", cat: "", sort: "" }, "#seed-explorer")}
+                                        scroll={false}
+                                        className="bg-gray-800 text-gray-300 px-5 py-3 rounded-xl hover:bg-gray-700 transition flex items-center justify-center text-sm border border-gray-700"
+                                    >
+                                        איפוס
+                                    </Link>
+                                )}
+                            </form>
 
-                {/* 🌟 שורה 4: מנוע חיפוש ודירוג גרעינים מורחב */}
-                <div id="seed-explorer" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
-                        <div>
-                            <h2 className="text-xl font-bold text-yellow-400">🔍 חיפוש ודירוג גרעינים (נתונים מלאים לכל גרעין)</h2>
-                            <p className="text-xs text-gray-400 mt-0.5">
-                                {isFilteringPoints
-                                    ? `מציג ${displayedAdminPoints.length} תוצאות תואמות לחיפוש`
-                                    : "מציג את הגרעינים המובילים · חפשי כל גרעין כדי לראות את מלוא הנתונים והתגובות שלו"}
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                            <Link
-                                href={buildUrl({ sort: "views" }, "#seed-explorer")}
-                                scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "views" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                    }`}
-                            >
-                                👀 הכי נצפים
-                            </Link>
-                            <Link
-                                href={buildUrl({ sort: "saved" }, "#seed-explorer")}
-                                scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "saved" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                    }`}
-                            >
-                                🌟 הכי שמורים
-                            </Link>
-                            <Link
-                                href={buildUrl({ sort: "shares" }, "#seed-explorer")}
-                                scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "shares" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                    }`}
-                            >
-                                📤 הכי משותפים
-                            </Link>
-                            <Link
-                                href={buildUrl({ sort: "clicks" }, "#seed-explorer")}
-                                scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "clicks" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                    }`}
-                            >
-                                🔗 כניסות לאתר
-                            </Link>
-                            <Link
-                                href={buildUrl({ sort: "recent" }, "#seed-explorer")}
-                                scroll={false}
-                                className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${sortMode === "recent" ? "bg-yellow-500 text-black border-yellow-400" : "bg-black/60 text-gray-300 border-gray-700"
-                                    }`}
-                            >
-                                🆕 אחרונים
-                            </Link>
-                        </div>
-                    </div>
-
-                    <form method="GET" action="/admin#seed-explorer" className="flex flex-col sm:flex-row gap-3 mb-6">
-                        <input type="hidden" name="rangeType" value={rangeType} />
-                        <input type="hidden" name="offset" value={offset.toString()} />
-                        {userSearchQuery && <input type="hidden" name="userQ" value={userSearchQuery} />}
-                        {userScope && <input type="hidden" name="userScope" value={userScope} />}
-                        <input
-                            type="text"
-                            name="q"
-                            defaultValue={searchQuery}
-                            placeholder="חפשי גרעין לפי שם, תיאור, כתובת, שם מעלה, מייל או ID..."
-                            className="flex-1 bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
-                        />
-                        <select
-                            name="cat"
-                            defaultValue={filterCat}
-                            className="bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
-                        >
-                            <option value="">כל הקטגוריות</option>
-                            <option value="leaf">קהילה</option>
-                            <option value="star">רוח</option>
-                            <option value="triangle">מורשת</option>
-                            <option value="circle">עסקים</option>
-                            <option value="chai">יוזמות</option>
-                        </select>
-                        <input type="hidden" name="sort" value={sortMode} />
-                        <button type="submit" className="bg-yellow-500 text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-yellow-400 transition">
-                            חיפוש
-                        </button>
-                        {isFilteringPoints && (
-                            <Link
-                                href={buildUrl({ q: "", cat: "", sort: "" }, "#seed-explorer")}
-                                scroll={false}
-                                className="bg-gray-800 text-gray-300 px-5 py-3 rounded-xl hover:bg-gray-700 transition flex items-center justify-center text-sm border border-gray-700"
-                            >
-                                איפוס
-                            </Link>
-                        )}
-                    </form>
-
-                    {displayedAdminPoints.length === 0 ? (
-                        <p className="text-gray-400 text-center py-8">לא נמצאו גרעינים תואמים לחיפוש.</p>
-                    ) : (
-                        <div className="space-y-4">
-                            {displayedAdminPoints.map((p) => {
-                                const catMeta = CATEGORY_META[p.category] || CATEGORY_META.leaf;
-                                const images = p.imageUrls && p.imageUrls.length > 0 ? p.imageUrls : p.imageUrl ? [p.imageUrl] : [];
-
-                                return (
-                                    <div key={p.id} className="bg-black/50 border border-gray-800 hover:border-yellow-500/40 rounded-2xl p-4 sm:p-5 transition">
-                                        <div className="flex flex-col xl:flex-row justify-between gap-4">
-                                            <div className="flex flex-col sm:flex-row gap-4 flex-1">
-                                                {images.length > 0 ? (
-                                                    <img
-                                                        src={images[0]}
-                                                        alt={p.name}
-                                                        className="w-full sm:w-24 h-24 object-cover rounded-xl border border-gray-700 shrink-0"
-                                                    />
-                                                ) : (
-                                                    <div className="w-full sm:w-24 h-24 bg-gray-900 rounded-xl border border-gray-800 flex items-center justify-center text-gray-600 text-xs shrink-0">
-                                                        ללא תמונה
-                                                    </div>
-                                                )}
-                                                <div className="space-y-1.5 flex-1">
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <span className="text-xs bg-gray-800 text-gray-400 px-2 py-0.5 rounded-md font-mono">#{p.id}</span>
-                                                        <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold">
-                                                            {catMeta.label}
-                                                        </span>
-                                                        <h3 className="text-lg font-bold text-white">{p.name}</h3>
-                                                    </div>
-
-                                                    {p.description && (
-                                                        <p className="text-xs text-gray-400 line-clamp-2 max-w-2xl">{p.description}</p>
-                                                    )}
-
-                                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-gray-400 pt-1">
-                                                        <div>📍 {p.address || "סומן במפה"}</div>
-                                                        <div>📅 נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
-                                                        {p.userId ? (
-                                                            <Link
-                                                                href={buildUrl({ showUser: p.userId }, "#seed-explorer")}
-                                                                scroll={false}
-                                                                className="text-yellow-400/90 hover:text-yellow-300 underline underline-offset-4 transition flex items-center flex-wrap gap-1 font-bold"
-                                                                title="לחצי לצפייה בכל פרטי המשתמש והגרעינים שלו"
-                                                            >
-                                                                <span>👤 {p.user?.name || "ללא שם"}</span>
-                                                                {p.user?.email && <span className="text-gray-400 font-normal">({p.user.email})</span>}
-                                                            </Link>
+                            {displayedAdminPoints.length === 0 ? (
+                                <p className="text-gray-400 text-center py-8">אין עדיין גרעינים תואמים בקהילה זו.</p>
+                            ) : (
+                                <div className="space-y-4">
+                                    {displayedAdminPoints.map((p) => {
+                                        const catMeta = CATEGORY_META[p.category] || CATEGORY_META.leaf;
+                                        const images =
+                                            p.imageUrls && p.imageUrls.length > 0
+                                                ? p.imageUrls
+                                                : p.imageUrl
+                                                    ? [p.imageUrl]
+                                                    : [];
+                                        return (
+                                            <div key={p.id} className="bg-black/50 border border-gray-800 hover:border-yellow-500/40 rounded-2xl p-4 sm:p-5 transition">
+                                                <div className="flex flex-col xl:flex-row justify-between gap-4">
+                                                    <div className="flex flex-col sm:flex-row gap-4 flex-1">
+                                                        {images.length > 0 ? (
+                                                            <img src={images[0]} alt={p.name} className="w-full sm:w-24 h-24 object-cover rounded-xl border border-gray-700 shrink-0" />
                                                         ) : (
-                                                            <div>👤 ללא שם (אורח)</div>
+                                                            <div className="w-full sm:w-24 h-24 bg-gray-900 rounded-xl border border-gray-800 flex items-center justify-center text-gray-600 text-xs shrink-0">
+                                                                ללא תמונה
+                                                            </div>
                                                         )}
-                                                        {p.website && (
-                                                            <a
-                                                                href={p.website}
-                                                                target="_blank"
-                                                                rel="noreferrer"
-                                                                className="text-blue-400 hover:underline truncate"
-                                                            >
-                                                                🌐 {p.website}
-                                                            </a>
-                                                        )}
+                                                        <div className="space-y-1.5 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span className="text-xs bg-gray-800 text-gray-400 px-2 py-0.5 rounded-md font-mono">#{p.id}</span>
+                                                                <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold">
+                                                                    {catMeta.label}
+                                                                </span>
+                                                                <h3 className="text-lg font-bold text-white">{p.name}</h3>
+                                                            </div>
+                                                            {p.description && <p className="text-xs text-gray-400 line-clamp-2 max-w-2xl">{p.description}</p>}
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-gray-400 pt-1">
+                                                                <div>📍 {p.address || "סומן במפה"}</div>
+                                                                <div>📅 נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
+                                                                <div>👤 {p.user?.name || "ללא שם"}</div>
+                                                                {p.website && (
+                                                                    <a href={p.website} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline truncate">
+                                                                        🌐 {p.website}
+                                                                    </a>
+                                                                )}
+                                                            </div>
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            </div>
 
-                                            {/* מדדים מלאים + כפתורי פעולה לכל גרעין */}
-                                            <div className="flex flex-col justify-between items-start xl:items-end gap-3 border-t xl:border-t-0 border-gray-800 pt-3 xl:pt-0 shrink-0">
-                                                <div className="flex flex-wrap gap-2">
-                                                    <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]" title={`בתקופה: ${p.viewedBy.length}`}>
-                                                        <div className="text-sm font-black text-white">{p.allTimeViews}</div>
-                                                        <div className="text-[10px] text-gray-400">👀 צפיות</div>
-                                                    </div>
-                                                    <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]" title={`בתקופה: ${p.savedBy.length}`}>
-                                                        <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
-                                                        <div className="text-[10px] text-yellow-500/80">⭐ שמירות</div>
-                                                    </div>
-                                                    <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
-                                                        <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
-                                                        <div className="text-[10px] text-gray-400">📤 שיתופים</div>
-                                                    </div>
-                                                    <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
-                                                        <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
-                                                        <div className="text-[10px] text-gray-400">🔗 לאתר</div>
-                                                    </div>
-                                                    {p.category === "chai" && (
-                                                        <>
-                                                            <div className="bg-green-500/10 border border-green-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
-                                                                <div className="text-sm font-black text-green-400">{p.allTimeJoins}</div>
-                                                                <div className="text-[10px] text-green-400/80">🤝 השתתפו</div>
+                                                    <div className="flex flex-col justify-between items-start xl:items-end gap-3 border-t xl:border-t-0 border-gray-800 pt-3 xl:pt-0 shrink-0">
+                                                        <div className="flex flex-wrap gap-2">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-white">{p.allTimeViews}</div>
+                                                                <div className="text-[10px] text-gray-400">👀 צפיות</div>
                                                             </div>
                                                             <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
-                                                                <div className="text-sm font-black text-yellow-300">{p.createdSeeds}</div>
-                                                                <div className="text-[10px] text-yellow-400/80">🌱 גרעינים</div>
+                                                                <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
+                                                                <div className="text-[10px] text-yellow-500/80">⭐ שמירות</div>
                                                             </div>
-                                                        </>
-                                                    )}
-                                                </div>
-
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <Link
-                                                        href={`/my-points/analytics?pointId=${p.id}&from=admin`}
-                                                        className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
-                                                    >
-                                                        📊 פירוט גרעין
-                                                    </Link>
-                                                    <Link
-                                                        href={`/?point=${p.id}`}
-                                                        className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition"
-                                                    >
-                                                        🗺️ במפה
-                                                    </Link>
-                                                    <form action={deletePointAction}>
-                                                        <input type="hidden" name="pointId" value={p.id} />
-                                                        <button
-                                                            type="submit"
-                                                            className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
-                                                            title="מחק גרעין לצמיתות"
-                                                        >
-                                                            🗑️ מחיקה
-                                                        </button>
-                                                    </form>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        {p.comments && p.comments.length > 0 ? (
-                                            <details className="mt-4 border-t border-gray-800/80 pt-3 group outline-none">
-                                                <summary className="text-xs text-yellow-500 font-bold cursor-pointer hover:text-yellow-400 transition outline-none select-none flex items-center gap-1">
-                                                    💬 צפה בתגובות ({p.comments.length}) <span className="text-[10px] opacity-70 group-open:rotate-180 transition-transform">▼</span>
-                                                </summary>
-                                                <div className="mt-3 space-y-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
-                                                    {p.comments.map((c) => (
-                                                        <div key={c.id} className="bg-black/40 p-2.5 rounded-lg border border-gray-800 flex justify-between items-start gap-3 hover:border-gray-700 transition">
-                                                            <div>
-                                                                <div className="text-[11px] text-gray-500 mb-0.5">
-                                                                    {c.user?.id ? (
-                                                                        <Link
-                                                                            href={buildUrl({ showUser: c.user.id }, "#seed-explorer")}
-                                                                            scroll={false}
-                                                                            className="font-bold text-gray-300 hover:text-yellow-400"
-                                                                        >
-                                                                            {c.user?.name || "ללא שם"}
-                                                                        </Link>
-                                                                    ) : (
-                                                                        <strong className="text-gray-300">{c.user?.name || "ללא שם"}</strong>
-                                                                    )}{" "}
-                                                                    - {new Date(c.createdAt).toLocaleDateString("he-IL")}{" "}
-                                                                    {new Date(c.createdAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
-                                                                </div>
-                                                                <div className="text-sm text-gray-200">{c.content}</div>
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
+                                                                <div className="text-[10px] text-gray-400">📤 שיתופים</div>
                                                             </div>
-                                                            <form action={deleteCommentAction}>
-                                                                <input type="hidden" name="commentId" value={c.id} />
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
+                                                                <div className="text-[10px] text-gray-400">🔗 לאתר</div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <Link
+                                                                href={`/my-points/analytics?pointId=${p.id}&from=admin&communityId=${activeCommunity.id}`}
+                                                                className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                            >
+                                                                📊 פירוט גרעין
+                                                            </Link>
+                                                            <Link
+                                                                href={`/?point=${p.id}`}
+                                                                className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                            >
+                                                                🗺️ במפה
+                                                            </Link>
+                                                            <form action={deletePointAction}>
+                                                                <input type="hidden" name="pointId" value={p.id} />
                                                                 <button
                                                                     type="submit"
-                                                                    className="text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-900/50 p-1.5 rounded-md text-xs transition"
-                                                                    title="מחק תגובה זו"
+                                                                    className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
                                                                 >
                                                                     🗑️ מחיקה
                                                                 </button>
                                                             </form>
                                                         </div>
-                                                    ))}
-                                                </div>
-                                            </details>
-                                        ) : (
-                                            <div className="mt-4 border-t border-gray-800/50 pt-3 text-xs text-gray-600 flex items-center gap-1">
-                                                💬 אין עדיין תגובות לגרעין זה
-                                            </div>
-                                        )}
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </div>
-
-                {/* 🌟 שורה 5: חיפוש וניהול משתמשים */}
-                <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
-                    <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
-                        <div>
-                            <h2 className="text-xl font-bold text-yellow-400">
-                                👥 {shouldFetchAllUsers ? `משתמשים במערכת (${users.length})` : `משתמשים פעילים בתקופה (${users.length})`}
-                            </h2>
-                            <p className="text-xs text-gray-400 mt-0.5">לחצי על שם משתמש כדי לפתוח כרטיס מידע מלא עליו ועל הגרעינים שלו.</p>
-                        </div>
-
-                        <div className="flex bg-black/60 border border-gray-800 rounded-xl p-1 text-xs font-bold">
-                            <Link
-                                href={buildUrl({ userScope: "period" }, "#users-section")}
-                                scroll={false}
-                                className={`px-3 py-1.5 rounded-lg transition ${!shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
-                                    }`}
-                            >
-                                פעילים בתקופה
-                            </Link>
-                            <Link
-                                href={buildUrl({ userScope: "all" }, "#users-section")}
-                                scroll={false}
-                                className={`px-3 py-1.5 rounded-lg transition ${shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
-                                    }`}
-                            >
-                                כל הרשומים ({totalAllTimeUsers})
-                            </Link>
-                        </div>
-                    </div>
-
-                    {/* שורת חיפוש משתמשים */}
-                    <form method="GET" action="/admin#users-section" className="flex flex-col sm:flex-row gap-3 mb-5">
-                        <input type="hidden" name="rangeType" value={rangeType} />
-                        <input type="hidden" name="offset" value={offset.toString()} />
-                        {searchQuery && <input type="hidden" name="q" value={searchQuery} />}
-                        {filterCat && <input type="hidden" name="cat" value={filterCat} />}
-                        {sortMode && <input type="hidden" name="sort" value={sortMode} />}
-                        <input type="hidden" name="userScope" value="all" />
-                        <input
-                            type="text"
-                            name="userQ"
-                            defaultValue={userSearchQuery}
-                            placeholder="חפשי משתמש לפי שם, אימייל או קוד מדינה (למשל IL, US)..."
-                            className="flex-1 bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
-                        />
-                        <button type="submit" className="bg-yellow-500 text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-yellow-400 transition">
-                            חיפוש משתמש
-                        </button>
-                        {userSearchQuery && (
-                            <Link
-                                href={buildUrl({ userQ: "", userScope: "period" }, "#users-section")}
-                                scroll={false}
-                                className="bg-gray-800 text-gray-300 px-5 py-3 rounded-xl hover:bg-gray-700 transition flex items-center justify-center text-sm border border-gray-700"
-                            >
-                                איפוס
-                            </Link>
-                        )}
-                    </form>
-
-                    <div className="overflow-x-auto border border-gray-800 rounded-xl">
-                        <table className="w-full text-right border-collapse text-sm">
-                            <thead>
-                                <tr className="bg-black/60 border-b border-gray-800 text-yellow-500 text-xs">
-                                    <th className="p-4">סטטוס</th>
-                                    <th className="p-4">שם ומייל</th>
-                                    <th className="p-4 text-center">מדינה</th>
-                                    <th className="p-4">פלטפורמה</th>
-                                    <th className="p-4 text-center">זמן באתר</th>
-                                    <th className="p-4 text-center">גרעינים שיצר</th>
-                                    <th className="p-4 text-center">שמירות</th>
-                                    <th className="p-4 text-center">פרטים</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {users.length === 0 ? (
-                                    <tr>
-                                        <td colSpan={8} className="p-8 text-center text-gray-500">
-                                            לא נמצאו משתמשים תואמים.
-                                        </td>
-                                    </tr>
-                                ) : (
-                                    users.map((u) => (
-                                        <tr key={u.id} className="border-b border-gray-800/70 hover:bg-white/[0.02]">
-                                            <td className="p-4 whitespace-nowrap">
-                                                {u.updatedAt >= fiveMinutesAgo ? (
-                                                    <span className="inline-flex items-center gap-2 bg-green-500/10 border border-green-500/30 text-green-400 px-2.5 py-1 rounded-full text-xs font-bold">
-                                                        מחובר
-                                                    </span>
-                                                ) : (
-                                                    <span className="text-gray-500 text-xs">לא מקוון</span>
-                                                )}
-                                            </td>
-                                            <td className="p-4">
-                                                <Link
-                                                    href={buildUrl({ showUser: u.id }, "#users-section")}
-                                                    scroll={false}
-                                                    className="hover:text-yellow-400 transition block"
-                                                >
-                                                    <div className="font-bold text-white flex items-center gap-2">
-                                                        <span>{u.name || "ללא שם"}</span>
-                                                        {u.isAdmin && (
-                                                            <span className="text-[10px] bg-yellow-500/20 text-yellow-400 border border-yellow-500/40 px-1.5 py-0.5 rounded">
-                                                                מנהל
-                                                            </span>
-                                                        )}
                                                     </div>
-                                                    {u.email && <div className="text-gray-500 text-[11px]">{u.email}</div>}
-                                                </Link>
-                                            </td>
-                                            <td className="p-4 text-center text-xl">{getFlagEmoji(u.country)}</td>
-                                            <td className="p-4 text-xs">{u.platform === "PWA" ? "📱 אפליקציה" : "💻 אתר"}</td>
-                                            <td className="p-4 text-center text-gray-300 font-mono text-xs">{u.timeSpentMins} דק&apos;</td>
-                                            <td className="p-4 text-center font-bold text-white">{u._count.points}</td>
-                                            <td className="p-4 text-center font-bold text-yellow-400">{u._count.savedPoints}</td>
-                                            <td className="p-4 text-center">
-                                                <Link
-                                                    href={buildUrl({ showUser: u.id }, "#users-section")}
-                                                    scroll={false}
-                                                    className="bg-yellow-500/10 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1 rounded-lg text-xs font-bold transition"
-                                                >
-                                                    כרטיס משתמש
-                                                </Link>
-                                            </td>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* משתמשים פעילים בקהילה שלו */}
+                        <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
+                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
+                                <div>
+                                    <h2 className="text-xl font-bold text-yellow-400">
+                                        👥 משתמשים פעילים בקהילה ({users.length})
+                                    </h2>
+                                    <p className="text-xs text-gray-400 mt-0.5">חברי קהילת {activeCommunity.name}</p>
+                                </div>
+                                <div className="flex bg-black/60 border border-gray-800 rounded-xl p-1 text-xs font-bold">
+                                    <Link
+                                        href={buildUrl({ userScope: "period" }, "#users-section")}
+                                        scroll={false}
+                                        className={`px-3 py-1.5 rounded-lg transition ${
+                                            !shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
+                                        }`}
+                                    >
+                                        פעילים בתקופה
+                                    </Link>
+                                    <Link
+                                        href={buildUrl({ userScope: "all" }, "#users-section")}
+                                        scroll={false}
+                                        className={`px-3 py-1.5 rounded-lg transition ${
+                                            shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
+                                        }`}
+                                    >
+                                        כל חברי הקהילה ({totalAllTimeCommunityUsers})
+                                    </Link>
+                                </div>
+                            </div>
+
+                            <div className="overflow-x-auto border border-gray-800 rounded-xl">
+                                <table className="w-full text-right border-collapse text-sm">
+                                    <thead>
+                                        <tr className="bg-black/60 border-b border-gray-800 text-yellow-500 text-xs">
+                                            <th className="p-4">סטטוס</th>
+                                            <th className="p-4">שם ומייל</th>
+                                            <th className="p-4 text-center">מדינה</th>
+                                            <th className="p-4">פלטפורמה</th>
+                                            <th className="p-4 text-center">זמן באתר</th>
+                                            <th className="p-4 text-center">גרעינים</th>
+                                            <th className="p-4 text-center">פרטים</th>
                                         </tr>
-                                    ))
+                                    </thead>
+                                    <tbody>
+                                        {users.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={7} className="p-8 text-center text-gray-500">
+                                                    אין משתמשים פעילים בקהילה בטווח זה.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            users.map((u) => (
+                                                <tr key={u.id} className="border-b border-gray-800/70 hover:bg-white/[0.02]">
+                                                    <td className="p-4 whitespace-nowrap">
+                                                        {u.updatedAt >= fiveMinutesAgo ? (
+                                                            <span className="inline-flex items-center gap-2 bg-green-500/10 border border-green-500/30 text-green-400 px-2.5 py-1 rounded-full text-xs font-bold">
+                                                                מחובר
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-gray-500 text-xs">לא מקוון</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="p-4">
+                                                        <div className="font-bold text-white">{u.name || "ללא שם"}</div>
+                                                        {u.email && <div className="text-gray-500 text-[11px]">{u.email}</div>}
+                                                    </td>
+                                                    <td className="p-4 text-center text-xl">{getFlagEmoji(u.country)}</td>
+                                                    <td className="p-4 text-xs">{u.platform === "PWA" ? "📱 אפליקציה" : "💻 אתר"}</td>
+                                                    <td className="p-4 text-center text-gray-300 font-mono text-xs">{u.timeSpentMins} דק&apos;</td>
+                                                    <td className="p-4 text-center font-bold text-white">{u._count.points}</td>
+                                                    <td className="p-4 text-center">
+                                                        <Link
+                                                            href={buildUrl({ showUser: u.id }, "#users-section")}
+                                                            scroll={false}
+                                                            className="bg-yellow-500/10 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1 rounded-lg text-xs font-bold transition"
+                                                        >
+                                                            כרטיס משתמש
+                                                        </Link>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        {/* ================= פיצול ימין (הקהילה שלי) ושמאל (כל הנתונים בעולם) ================= */}
+                        <div className="pt-4 border-t border-yellow-500/20 space-y-6">
+                            {/* כותרות שני הטורים */}
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                                <div className="bg-yellow-500/10 border border-yellow-500/40 rounded-2xl px-5 py-3 flex items-center justify-between">
+                                    <span className="font-extrabold text-yellow-400 text-base">
+                                        🏘️ הקהילה שלי · {activeCommunity.name}
+                                    </span>
+                                    <span className="text-xs text-yellow-200/80">טווח: {labelHe}</span>
+                                </div>
+                                <div className="bg-blue-500/10 border border-blue-500/40 rounded-2xl px-5 py-3 flex items-center justify-between">
+                                    <span className="font-extrabold text-blue-400 text-base">
+                                        🌍 כל הנתונים בעולם (Global)
+                                    </span>
+                                    <span className="text-xs text-blue-200/80">טווח: {labelHe}</span>
+                                </div>
+                            </div>
+
+                            {/* שורה 1: 4 מדדי ליבה — ימין הקהילה | שמאל העולם */}
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+                                <div>
+                                    {renderCoreKpiGrid(
+                                        {
+                                            onlineTotal: onlineCommunity,
+                                            onlineUsers: onlineCommunity,
+                                            sessionsTotal: totalSessionsCommunity,
+                                            pwa: pwaCommunity,
+                                            web: webCommunity,
+                                            avgMins: avgSessionMinsCommunity,
+                                            ringPct: avgTimeRingCommunity,
+                                            interactionsTotal: communityCatData.grandTotalInteractions,
+                                            viewsTotal: communityCatData.totalViews,
+                                            savesTotal: communityCatData.totalSaves,
+                                        },
+                                        true
+                                    )}
+                                </div>
+                                <div>
+                                    {renderCoreKpiGrid(
+                                        {
+                                            onlineTotal: totalOnlineGlobal,
+                                            onlineUsers: onlineUsersGlobal,
+                                            onlineVisitors: onlineVisitorsGlobal,
+                                            sessionsTotal: totalSessionsGlobal,
+                                            pwa: pwaGlobal,
+                                            web: webGlobal,
+                                            avgMins: avgSessionMinsGlobal,
+                                            ringPct: avgTimeRingGlobal,
+                                            interactionsTotal: globalCatData.grandTotalInteractions,
+                                            viewsTotal: globalCatData.totalViews,
+                                            savesTotal: globalCatData.totalSaves,
+                                        },
+                                        true
+                                    )}
+                                </div>
+                            </div>
+
+                            {/* שורה 2: מדינות — ימין הקהילה | שמאל העולם */}
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+                                {renderCountriesBox(
+                                    `תפוצת משתמשים ופעילויות לפי מדינות (${activeCommunity.name})`,
+                                    communityCountries,
+                                    "border-yellow-500/30"
                                 )}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                                {renderCountriesBox(
+                                    `תפוצת משתמשים ופעילויות לפי מדינות (כל העולם)`,
+                                    globalCountries,
+                                    "border-blue-500/30"
+                                )}
+                            </div>
+
+                            {/* שורה 3: פופולריות לפי קטגוריות — ימין הקהילה | שמאל העולם */}
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+                                {renderCategoriesTable(
+                                    `פופולריות לפי קטגוריות · ${activeCommunity.name}`,
+                                    communityCatData.stats,
+                                    "border-yellow-500/30"
+                                )}
+                                {renderCategoriesTable(
+                                    "פופולריות לפי קטגוריות · כל העולם",
+                                    globalCatData.stats,
+                                    "border-blue-500/30"
+                                )}
+                            </div>
+                        </div>
+
+                        {/* 4 הכרטיסים שעברו לדשבורד הקהילה: AI, ROI, הרשת העולמית, מצב העולם היהודי */}
+                        <CommunityManagerInsights
+                            communityId={activeCommunity.id}
+                            communityName={activeCommunity.name}
+                            totals={{
+                                views: overviewTotals.views,
+                                saves: overviewTotals.saves,
+                                shares: overviewTotals.shares,
+                                clicks: overviewTotals.clicks,
+                                joins: overviewTotals.joins,
+                                createdSeeds: overviewTotals.createdSeeds,
+                            }}
+                            communityPoints={communityPoints
+                                .filter((p) => p.category !== "chai_support")
+                                .map((p) => ({
+                                    id: p.id,
+                                    name: p.name,
+                                    budget: p.budget ?? null,
+                                }))}
+                            globalStats={macroGlobalStats}
+                        />
+                    </>
+                ) : (
+                    /* ========================================================================
+                       מצב מנהל מערכת מלא (Global)
+                       ======================================================================== */
+                    <>
+                        {renderCoreKpiGrid({
+                            onlineTotal: totalOnlineGlobal,
+                            onlineUsers: onlineUsersGlobal,
+                            onlineVisitors: onlineVisitorsGlobal,
+                            sessionsTotal: totalSessionsGlobal,
+                            pwa: pwaGlobal,
+                            web: webGlobal,
+                            avgMins: avgSessionMinsGlobal,
+                            ringPct: avgTimeRingGlobal,
+                            interactionsTotal: globalCatData.grandTotalInteractions,
+                            viewsTotal: globalCatData.totalViews,
+                            savesTotal: globalCatData.totalSaves,
+                        })}
+
+                        {renderCountriesBox(
+                            `תפוצת משתמשים ופעילויות לפי מדינות (${labelHe} נבחר)`,
+                            globalCountries,
+                            "border-blue-500/30"
+                        )}
+
+                        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                            <div className="lg:col-span-7">
+                                {renderCategoriesTable("פופולריות לפי קטגוריות", globalCatData.stats)}
+                            </div>
+
+                            <div className="lg:col-span-5 bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+                                <div>
+                                    <h2 className="text-lg font-bold text-yellow-400">גרף אינטראקציות יומי</h2>
+                                    <p className="text-xs text-gray-400 mb-6">צפיות ושמירות לאורך התקופה ({chartData.length} ימים)</p>
+                                </div>
+                                <div className="flex items-end justify-start gap-1 h-56 pt-8 pb-2 px-1 border-b border-gray-800 overflow-x-auto overflow-y-hidden snap-x custom-scrollbar">
+                                    {chartData.map((day, idx) => {
+                                        const heightPercent = Math.max(8, Math.round((day.count / maxDailyCount) * 100));
+                                        return (
+                                            <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end group min-w-[14px] sm:min-w-[20px] snap-center">
+                                                {(periodDays <= 31 || idx % Math.ceil(periodDays / 15) === 0 || day.count === maxDailyCount) && (
+                                                    <span className="text-[9px] font-bold text-yellow-400 mb-1.5 opacity-90">
+                                                        {day.count > 0 ? day.count : ""}
+                                                    </span>
+                                                )}
+                                                <div
+                                                    title={`${day.dateStr}: ${day.count} פעולות`}
+                                                    className="w-full max-w-[38px] rounded-t-sm bg-gradient-to-t from-yellow-700/60 via-yellow-500 to-yellow-300 shadow-[0_0_12px_rgba(251,191,36,0.25)] transition-all duration-300 hover:brightness-125 cursor-pointer"
+                                                    style={{ height: `${heightPercent}%` }}
+                                                />
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* מנוע חיפוש ודירוג גרעינים — כל המערכת */}
+                        <div id="seed-explorer" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
+                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
+                                <div>
+                                    <h2 className="text-xl font-bold text-yellow-400">🔍 חיפוש ודירוג גרעינים (נתונים מלאים לכל גרעין)</h2>
+                                    <p className="text-xs text-gray-400 mt-0.5">
+                                        {isFilteringPoints
+                                            ? `מציג ${displayedAdminPoints.length} תוצאות תואמות לחיפוש`
+                                            : "מציג את הגרעינים המובילים · חפשי כל גרעין כדי לראות את מלוא הנתונים והתגובות שלו"}
+                                    </p>
+                                </div>
+                                <div className="flex flex-wrap gap-2">
+                                    {[
+                                        { id: "views", label: "👀 הכי נצפים" },
+                                        { id: "saved", label: "🌟 הכי שמורים" },
+                                        { id: "shares", label: "📤 הכי משותפים" },
+                                        { id: "clicks", label: "🔗 כניסות לאתר" },
+                                        { id: "recent", label: "🆕 אחרונים" },
+                                    ].map((s) => (
+                                        <Link
+                                            key={s.id}
+                                            href={buildUrl({ sort: s.id }, "#seed-explorer")}
+                                            scroll={false}
+                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                                                sortMode === s.id
+                                                    ? "bg-yellow-500 text-black border-yellow-400"
+                                                    : "bg-black/60 text-gray-300 border-gray-700"
+                                            }`}
+                                        >
+                                            {s.label}
+                                        </Link>
+                                    ))}
+                                </div>
+                            </div>
+
+                            <form method="GET" action="/admin#seed-explorer" className="flex flex-col sm:flex-row gap-3 mb-6">
+                                <input type="hidden" name="rangeType" value={rangeType} />
+                                <input type="hidden" name="offset" value={offset.toString()} />
+                                {userSearchQuery && <input type="hidden" name="userQ" value={userSearchQuery} />}
+                                {userScope && <input type="hidden" name="userScope" value={userScope} />}
+                                <input
+                                    type="text"
+                                    name="q"
+                                    defaultValue={searchQuery}
+                                    placeholder="חפשי גרעין לפי שם, תיאור, כתובת, שם מעלה, מייל או ID..."
+                                    className="flex-1 bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                />
+                                <select
+                                    name="cat"
+                                    defaultValue={filterCat}
+                                    className="bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                >
+                                    <option value="">כל הקטגוריות</option>
+                                    <option value="leaf">קהילה</option>
+                                    <option value="star">רוח</option>
+                                    <option value="triangle">מורשת</option>
+                                    <option value="circle">עסקים</option>
+                                    <option value="chai">יוזמות</option>
+                                </select>
+                                <input type="hidden" name="sort" value={sortMode} />
+                                <button type="submit" className="bg-yellow-500 text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-yellow-400 transition">
+                                    חיפוש
+                                </button>
+                                {isFilteringPoints && (
+                                    <Link
+                                        href={buildUrl({ q: "", cat: "", sort: "" }, "#seed-explorer")}
+                                        scroll={false}
+                                        className="bg-gray-800 text-gray-300 px-5 py-3 rounded-xl hover:bg-gray-700 transition flex items-center justify-center text-sm border border-gray-700"
+                                    >
+                                        איפוס
+                                    </Link>
+                                )}
+                            </form>
+
+                            {displayedAdminPoints.length === 0 ? (
+                                <p className="text-gray-400 text-center py-8">לא נמצאו גרעינים תואמים לחיפוש.</p>
+                            ) : (
+                                <div className="space-y-4">
+                                    {displayedAdminPoints.map((p) => {
+                                        const catMeta = CATEGORY_META[p.category] || CATEGORY_META.leaf;
+                                        const images =
+                                            p.imageUrls && p.imageUrls.length > 0
+                                                ? p.imageUrls
+                                                : p.imageUrl
+                                                    ? [p.imageUrl]
+                                                    : [];
+
+                                        return (
+                                            <div key={p.id} className="bg-black/50 border border-gray-800 hover:border-yellow-500/40 rounded-2xl p-4 sm:p-5 transition">
+                                                <div className="flex flex-col xl:flex-row justify-between gap-4">
+                                                    <div className="flex flex-col sm:flex-row gap-4 flex-1">
+                                                        {images.length > 0 ? (
+                                                            <img src={images[0]} alt={p.name} className="w-full sm:w-24 h-24 object-cover rounded-xl border border-gray-700 shrink-0" />
+                                                        ) : (
+                                                            <div className="w-full sm:w-24 h-24 bg-gray-900 rounded-xl border border-gray-800 flex items-center justify-center text-gray-600 text-xs shrink-0">
+                                                                ללא תמונה
+                                                            </div>
+                                                        )}
+                                                        <div className="space-y-1.5 flex-1">
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                <span className="text-xs bg-gray-800 text-gray-400 px-2 py-0.5 rounded-md font-mono">#{p.id}</span>
+                                                                <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold">
+                                                                    {catMeta.label}
+                                                                </span>
+                                                                <h3 className="text-lg font-bold text-white">{p.name}</h3>
+                                                            </div>
+
+                                                            {p.description && <p className="text-xs text-gray-400 line-clamp-2 max-w-2xl">{p.description}</p>}
+
+                                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-gray-400 pt-1">
+                                                                <div>📍 {p.address || "סומן במפה"}</div>
+                                                                <div>📅 נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
+                                                                {p.userId ? (
+                                                                    <Link
+                                                                        href={buildUrl({ showUser: p.userId }, "#seed-explorer")}
+                                                                        scroll={false}
+                                                                        className="text-yellow-400/90 hover:text-yellow-300 underline underline-offset-4 transition flex items-center flex-wrap gap-1 font-bold"
+                                                                    >
+                                                                        <span>👤 {p.user?.name || "ללא שם"}</span>
+                                                                        {p.user?.email && <span className="text-gray-400 font-normal">({p.user.email})</span>}
+                                                                    </Link>
+                                                                ) : (
+                                                                    <div>👤 ללא שם (אורח)</div>
+                                                                )}
+                                                                {p.website && (
+                                                                    <a href={p.website} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline truncate">
+                                                                        🌐 {p.website}
+                                                                    </a>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex flex-col justify-between items-start xl:items-end gap-3 border-t xl:border-t-0 border-gray-800 pt-3 xl:pt-0 shrink-0">
+                                                        <div className="flex flex-wrap gap-2">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-white">{p.allTimeViews}</div>
+                                                                <div className="text-[10px] text-gray-400">👀 צפיות</div>
+                                                            </div>
+                                                            <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
+                                                                <div className="text-[10px] text-yellow-500/80">⭐ שמירות</div>
+                                                            </div>
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
+                                                                <div className="text-[10px] text-gray-400">📤 שיתופים</div>
+                                                            </div>
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
+                                                                <div className="text-[10px] text-gray-400">🔗 לאתר</div>
+                                                            </div>
+                                                            {p.category === "chai" && (
+                                                                <>
+                                                                    <div className="bg-green-500/10 border border-green-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                        <div className="text-sm font-black text-green-400">{p.allTimeJoins}</div>
+                                                                        <div className="text-[10px] text-green-400/80">🤝 השתתפו</div>
+                                                                    </div>
+                                                                    <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                        <div className="text-sm font-black text-yellow-300">{p.createdSeeds}</div>
+                                                                        <div className="text-[10px] text-yellow-400/80">🌱 גרעינים</div>
+                                                                    </div>
+                                                                </>
+                                                            )}
+                                                        </div>
+
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <Link
+                                                                href={`/my-points/analytics?pointId=${p.id}&from=admin`}
+                                                                className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                            >
+                                                                📊 פירוט גרעין
+                                                            </Link>
+                                                            <Link
+                                                                href={`/?point=${p.id}`}
+                                                                className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                            >
+                                                                🗺️ במפה
+                                                            </Link>
+                                                            <form action={deletePointAction}>
+                                                                <input type="hidden" name="pointId" value={p.id} />
+                                                                <button
+                                                                    type="submit"
+                                                                    className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                >
+                                                                    🗑️ מחיקה
+                                                                </button>
+                                                            </form>
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {p.comments && p.comments.length > 0 ? (
+                                                    <details className="mt-4 border-t border-gray-800/80 pt-3 group outline-none">
+                                                        <summary className="text-xs text-yellow-500 font-bold cursor-pointer hover:text-yellow-400 transition outline-none select-none flex items-center gap-1">
+                                                            💬 צפה בתגובות ({p.comments.length}){" "}
+                                                            <span className="text-[10px] opacity-70 group-open:rotate-180 transition-transform">▼</span>
+                                                        </summary>
+                                                        <div className="mt-3 space-y-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
+                                                            {p.comments.map((c) => (
+                                                                <div key={c.id} className="bg-black/40 p-2.5 rounded-lg border border-gray-800 flex justify-between items-start gap-3 hover:border-gray-700 transition">
+                                                                    <div>
+                                                                        <div className="text-[11px] text-gray-500 mb-0.5">
+                                                                            <strong className="text-gray-300">{c.user?.name || "ללא שם"}</strong> -{" "}
+                                                                            {new Date(c.createdAt).toLocaleDateString("he-IL")}{" "}
+                                                                            {new Date(c.createdAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
+                                                                        </div>
+                                                                        <div className="text-sm text-gray-200">{c.content}</div>
+                                                                    </div>
+                                                                    <form action={deleteCommentAction}>
+                                                                        <input type="hidden" name="commentId" value={c.id} />
+                                                                        <button
+                                                                            type="submit"
+                                                                            className="text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-900/50 p-1.5 rounded-md text-xs transition"
+                                                                        >
+                                                                            🗑️ מחיקה
+                                                                        </button>
+                                                                    </form>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </details>
+                                                ) : (
+                                                    <div className="mt-4 border-t border-gray-800/50 pt-3 text-xs text-gray-600 flex items-center gap-1">
+                                                        💬 אין עדיין תגובות לגרעין זה
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* חיפוש וניהול משתמשים — כל המערכת */}
+                        <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
+                            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
+                                <div>
+                                    <h2 className="text-xl font-bold text-yellow-400">
+                                        👥 {shouldFetchAllUsers ? `משתמשים במערכת (${users.length})` : `משתמשים פעילים בתקופה (${users.length})`}
+                                    </h2>
+                                    <p className="text-xs text-gray-400 mt-0.5">לחצי על שם משתמש כדי לפתוח כרטיס מידע מלא עליו ועל הגרעינים שלו.</p>
+                                </div>
+
+                                <div className="flex bg-black/60 border border-gray-800 rounded-xl p-1 text-xs font-bold">
+                                    <Link
+                                        href={buildUrl({ userScope: "period" }, "#users-section")}
+                                        scroll={false}
+                                        className={`px-3 py-1.5 rounded-lg transition ${
+                                            !shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
+                                        }`}
+                                    >
+                                        פעילים בתקופה
+                                    </Link>
+                                    <Link
+                                        href={buildUrl({ userScope: "all" }, "#users-section")}
+                                        scroll={false}
+                                        className={`px-3 py-1.5 rounded-lg transition ${
+                                            shouldFetchAllUsers ? "bg-yellow-500 text-black" : "text-gray-400 hover:text-white"
+                                        }`}
+                                    >
+                                        כל הרשומים ({totalAllTimeUsers})
+                                    </Link>
+                                </div>
+                            </div>
+
+                            <form method="GET" action="/admin#users-section" className="flex flex-col sm:flex-row gap-3 mb-5">
+                                <input type="hidden" name="rangeType" value={rangeType} />
+                                <input type="hidden" name="offset" value={offset.toString()} />
+                                {searchQuery && <input type="hidden" name="q" value={searchQuery} />}
+                                {filterCat && <input type="hidden" name="cat" value={filterCat} />}
+                                {sortMode && <input type="hidden" name="sort" value={sortMode} />}
+                                <input type="hidden" name="userScope" value="all" />
+                                <input
+                                    type="text"
+                                    name="userQ"
+                                    defaultValue={userSearchQuery}
+                                    placeholder="חפשי משתמש לפי שם, אימייל או קוד מדינה (למשל IL, US)..."
+                                    className="flex-1 bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                />
+                                <button type="submit" className="bg-yellow-500 text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-yellow-400 transition">
+                                    חיפוש משתמש
+                                </button>
+                                {userSearchQuery && (
+                                    <Link
+                                        href={buildUrl({ userQ: "", userScope: "period" }, "#users-section")}
+                                        scroll={false}
+                                        className="bg-gray-800 text-gray-300 px-5 py-3 rounded-xl hover:bg-gray-700 transition flex items-center justify-center text-sm border border-gray-700"
+                                    >
+                                        איפוס
+                                    </Link>
+                                )}
+                            </form>
+
+                            <div className="overflow-x-auto border border-gray-800 rounded-xl">
+                                <table className="w-full text-right border-collapse text-sm">
+                                    <thead>
+                                        <tr className="bg-black/60 border-b border-gray-800 text-yellow-500 text-xs">
+                                            <th className="p-4">סטטוס</th>
+                                            <th className="p-4">שם ומייל</th>
+                                            <th className="p-4 text-center">מדינה</th>
+                                            <th className="p-4">פלטפורמה</th>
+                                            <th className="p-4 text-center">זמן באתר</th>
+                                            <th className="p-4 text-center">גרעינים שיצר</th>
+                                            <th className="p-4 text-center">שמירות</th>
+                                            <th className="p-4 text-center">פרטים</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {users.length === 0 ? (
+                                            <tr>
+                                                <td colSpan={8} className="p-8 text-center text-gray-500">
+                                                    לא נמצאו משתמשים תואמים.
+                                                </td>
+                                            </tr>
+                                        ) : (
+                                            users.map((u) => (
+                                                <tr key={u.id} className="border-b border-gray-800/70 hover:bg-white/[0.02]">
+                                                    <td className="p-4 whitespace-nowrap">
+                                                        {u.updatedAt >= fiveMinutesAgo ? (
+                                                            <span className="inline-flex items-center gap-2 bg-green-500/10 border border-green-500/30 text-green-400 px-2.5 py-1 rounded-full text-xs font-bold">
+                                                                מחובר
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-gray-500 text-xs">לא מקוון</span>
+                                                        )}
+                                                    </td>
+                                                    <td className="p-4">
+                                                        <Link href={buildUrl({ showUser: u.id }, "#users-section")} scroll={false} className="hover:text-yellow-400 transition block">
+                                                            <div className="font-bold text-white flex items-center gap-2">
+                                                                <span>{u.name || "ללא שם"}</span>
+                                                                {u.isAdmin && (
+                                                                    <span className="text-[10px] bg-yellow-500/20 text-yellow-400 border border-yellow-500/40 px-1.5 py-0.5 rounded">
+                                                                        מנהל
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {u.email && <div className="text-gray-500 text-[11px]">{u.email}</div>}
+                                                        </Link>
+                                                    </td>
+                                                    <td className="p-4 text-center text-xl">{getFlagEmoji(u.country)}</td>
+                                                    <td className="p-4 text-xs">{u.platform === "PWA" ? "📱 אפליקציה" : "💻 אתר"}</td>
+                                                    <td className="p-4 text-center text-gray-300 font-mono text-xs">{u.timeSpentMins} דק&apos;</td>
+                                                    <td className="p-4 text-center font-bold text-white">{u._count.points}</td>
+                                                    <td className="p-4 text-center font-bold text-yellow-400">{u._count.savedPoints}</td>
+                                                    <td className="p-4 text-center">
+                                                        <Link
+                                                            href={buildUrl({ showUser: u.id }, "#users-section")}
+                                                            scroll={false}
+                                                            className="bg-yellow-500/10 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1 rounded-lg text-xs font-bold transition"
+                                                        >
+                                                            כרטיס משתמש
+                                                        </Link>
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </>
+                )}
             </div>
 
-            {/* ================= מודאל 1: כרטיס משתמש מלא ================= */}
+            {/* ================= מודאל כרטיס משתמש (ללא שורת האייקונים מתחת לגרעינים שהעלה) ================= */}
             {modalUser && modalUserTotals && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
                     <div className="bg-[#141418] border border-yellow-500/50 rounded-2xl w-full max-w-3xl max-h-[88vh] overflow-y-auto shadow-2xl relative p-6 custom-scrollbar space-y-6">
@@ -1261,7 +1902,6 @@ export default async function AdminDashboard({
                             ✕ סגור
                         </Link>
 
-                        {/* כותרת ופרטי זיהוי */}
                         <div className="flex flex-col sm:flex-row sm:items-center gap-4 border-b border-gray-800 pb-5">
                             <div className="w-16 h-16 rounded-2xl bg-yellow-500/15 border border-yellow-500/40 flex items-center justify-center text-3xl shrink-0">
                                 {modalUser.image ? (
@@ -1278,28 +1918,16 @@ export default async function AdminDashboard({
                                             מנהל מערכת
                                         </span>
                                     )}
-                                    {modalUser.updatedAt >= fiveMinutesAgo ? (
-                                        <span className="text-xs bg-green-500/15 border border-green-500/40 text-green-400 px-2.5 py-0.5 rounded-full font-bold">
-                                            ● מחובר כעת
-                                        </span>
-                                    ) : (
-                                        <span className="text-xs bg-gray-800 text-gray-400 px-2.5 py-0.5 rounded-full">
-                                            פעילות אחרונה: {new Date(modalUser.updatedAt).toLocaleDateString("he-IL")}{" "}
-                                            {new Date(modalUser.updatedAt).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}
-                                        </span>
-                                    )}
                                 </div>
                                 <p className="text-sm text-gray-300">{modalUser.email}</p>
                                 <div className="flex flex-wrap gap-3 text-xs text-gray-400 pt-1">
                                     <span>🌍 מדינה: <strong className="text-gray-200">{modalUser.country || "לא ידוע"}</strong></span>
                                     <span>📱 פלטפורמה: <strong className="text-gray-200">{modalUser.platform === "PWA" ? "אפליקציה (PWA)" : "דפדפן (WEB)"}</strong></span>
                                     <span>⏱️ זמן באתר: <strong className="text-yellow-400">{modalUser.timeSpentMins} דקות</strong></span>
-                                    <span>🆔 <span className="font-mono text-[11px]">{modalUser.id}</span></span>
                                 </div>
                             </div>
                         </div>
 
-                        {/* 6 קוביות סיכום של המשתמש */}
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-center">
                             <div className="bg-black/50 border border-gray-800 p-3 rounded-xl">
                                 <div className="text-xl font-black text-white">{modalUser._count.points}</div>
@@ -1329,7 +1957,7 @@ export default async function AdminDashboard({
                             </div>
                         </div>
 
-                        {/* רשימת הגרעינים שהעלה המשתמש */}
+                        {/* רשימת הגרעינים שהעלה המשתמש — נקי ללא אייקוני נתונים למטה */}
                         <div>
                             <h4 className="text-base font-bold text-yellow-400 mb-3">
                                 🌱 גרעינים שהעלה ({modalUser.points.length})
@@ -1341,50 +1969,45 @@ export default async function AdminDashboard({
                                 </p>
                             ) : (
                                 <div className="space-y-2.5 max-h-60 overflow-y-auto custom-scrollbar pr-1">
-                                    {modalUser.points.map((mp) => {
-                                        const v = Math.max(mp.analytics?.views || 0, mp._count.viewedBy || 0);
-                                        const s = mp._count.savedBy || 0;
-                                        const sh = mp.analytics?.shares || 0;
-                                        const cl = mp.analytics?.clicks || mp.linkClicks || 0;
-                                        return (
-                                            <div
-                                                key={mp.id}
-                                                className="bg-black/50 border border-gray-800 p-3.5 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:border-yellow-500/30 transition"
-                                            >
-                                                <div>
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-[11px] font-mono text-gray-500">#{mp.id}</span>
-                                                        <span className="font-bold text-white text-sm">{mp.name}</span>
-                                                        <span className="text-[11px] bg-gray-800 px-2 py-0.5 rounded text-gray-300">
-                                                            {CATEGORY_META[mp.category]?.label || mp.category}
-                                                        </span>
-                                                    </div>
-                                                    <div className="text-[11px] text-gray-500 mt-1">
-                                                        נוצר ב: {new Date(mp.createdAt).toLocaleDateString("he-IL")} · 👀 {v} · ⭐ {s} · 📤 {sh} · 🔗 {cl}
-                                                    </div>
+                                    {modalUser.points.map((mp) => (
+                                        <div
+                                            key={mp.id}
+                                            className="bg-black/50 border border-gray-800 p-3.5 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 hover:border-yellow-500/30 transition"
+                                        >
+                                            <div>
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-[11px] font-mono text-gray-500">#{mp.id}</span>
+                                                    <span className="font-bold text-white text-sm">{mp.name}</span>
+                                                    <span className="text-[11px] bg-gray-800 px-2 py-0.5 rounded text-gray-300">
+                                                        {CATEGORY_META[mp.category]?.label || mp.category}
+                                                    </span>
                                                 </div>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                    <Link
-                                                        href={`/my-points/analytics?pointId=${mp.id}&from=admin`}
-                                                        className="text-xs bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-2.5 py-1.5 rounded-lg font-bold transition"
-                                                    >
-                                                        📊 נתונים
-                                                    </Link>
-                                                    <Link
-                                                        href={`/?point=${mp.id}`}
-                                                        className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-200 px-2.5 py-1.5 rounded-lg font-bold transition"
-                                                    >
-                                                        🗺️ מפה
-                                                    </Link>
+                                                <div className="text-[11px] text-gray-500 mt-1">
+                                                    נוצר ב: {new Date(mp.createdAt).toLocaleDateString("he-IL")}
                                                 </div>
                                             </div>
-                                        );
-                                    })}
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <Link
+                                                    href={`/my-points/analytics?pointId=${mp.id}&from=admin${
+                                                        activeCommunity ? `&communityId=${activeCommunity.id}` : ""
+                                                    }`}
+                                                    className="text-xs bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-2.5 py-1.5 rounded-lg font-bold transition"
+                                                >
+                                                    📊 נתונים
+                                                </Link>
+                                                <Link
+                                                    href={`/?point=${mp.id}`}
+                                                    className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-200 px-2.5 py-1.5 rounded-lg font-bold transition"
+                                                >
+                                                    🗺️ מפה
+                                                </Link>
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             )}
                         </div>
 
-                        {/* גרעינים ששמר ותגובות אחרונות */}
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-800">
                             <div>
                                 <h4 className="text-sm font-bold text-gray-300 mb-2">⭐ שמירות אחרונות ({modalUser.savedPoints.length})</h4>
@@ -1419,147 +2042,6 @@ export default async function AdminDashboard({
                                     </div>
                                 )}
                             </div>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* ================= מודאל 2: פירוט מלא לגרעין בודד ================= */}
-            {inspectedPoint && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-                    <div className="bg-[#141418] border border-yellow-500/50 rounded-2xl w-full max-w-3xl max-h-[88vh] overflow-y-auto shadow-2xl relative p-6 custom-scrollbar space-y-6">
-                        <Link
-                            href={buildUrl({ inspectPoint: null })}
-                            scroll={false}
-                            className="sticky top-0 float-left text-gray-300 hover:text-white bg-gray-800 hover:bg-gray-700 px-3 py-1.5 rounded-full text-xs font-bold transition z-10"
-                        >
-                            ✕ סגור
-                        </Link>
-
-                        <div className="border-b border-gray-800 pb-4 space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-xs font-mono bg-gray-800 text-gray-400 px-2 py-0.5 rounded">#{inspectedPoint.id}</span>
-                                <span className="text-xs bg-yellow-500/15 border border-yellow-500/40 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold">
-                                    {CATEGORY_META[inspectedPoint.category]?.label || inspectedPoint.category}
-                                </span>
-                                <h3 className="text-2xl font-extrabold text-white">{inspectedPoint.name}</h3>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-4 text-xs text-gray-400">
-                                <span>📍 {inspectedPoint.address || "סומן במפה"}</span>
-                                <span>📅 נוצר ב: {new Date(inspectedPoint.createdAt).toLocaleDateString("he-IL")}</span>
-                                {inspectedPoint.userId && (
-                                    <Link
-                                        href={buildUrl({ inspectPoint: null, showUser: inspectedPoint.userId })}
-                                        scroll={false}
-                                        className="text-yellow-400 hover:underline font-bold"
-                                    >
-                                        👤 הועלה ע״י: {inspectedPoint.user?.name || inspectedPoint.user?.email || "משתמש"}
-                                    </Link>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* מדדים מלאים של הגרעין */}
-                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5 text-center">
-                            <div className="bg-black/50 border border-gray-800 p-3 rounded-xl">
-                                <div className="text-xl font-black text-white">{inspectedPoint.allTimeViews}</div>
-                                <div className="text-[10px] text-gray-400">👀 צפיות</div>
-                            </div>
-                            <div className="bg-black/50 border border-yellow-500/25 p-3 rounded-xl">
-                                <div className="text-xl font-black text-yellow-400">{inspectedPoint.allTimeSaves}</div>
-                                <div className="text-[10px] text-gray-400">⭐ שמירות</div>
-                            </div>
-                            <div className="bg-black/50 border border-gray-800 p-3 rounded-xl">
-                                <div className="text-xl font-black text-yellow-200">{inspectedPoint.allTimeShares}</div>
-                                <div className="text-[10px] text-gray-400">📤 שיתופים</div>
-                            </div>
-                            <div className="bg-black/50 border border-gray-800 p-3 rounded-xl">
-                                <div className="text-xl font-black text-blue-400">{inspectedPoint.allTimeClicks}</div>
-                                <div className="text-[10px] text-gray-400">🔗 לאתר</div>
-                            </div>
-                            <div className="bg-black/50 border border-gray-800 p-3 rounded-xl">
-                                <div className="text-xl font-black text-green-400">{inspectedPoint.allTimeJoins}</div>
-                                <div className="text-[10px] text-gray-400">🤝 השתתפו</div>
-                            </div>
-                            <div className="bg-black/50 border border-gray-800 p-3 rounded-xl">
-                                <div className="text-xl font-black text-yellow-300">{inspectedPoint.createdSeeds}</div>
-                                <div className="text-[10px] text-gray-400">🌱 תתי-גרעינים</div>
-                            </div>
-                        </div>
-
-                        {/* גרף 30 יום + מדינות של הגרעין */}
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                            <div className="md:col-span-2 bg-black/50 border border-gray-800 p-4 rounded-xl">
-                                <div className="text-xs font-bold text-yellow-400 mb-3">פעילות ב-30 הימים האחרונים</div>
-                                {(() => {
-                                    const maxVal = Math.max(...inspectedChart30.map((d) => d.count), 1);
-                                    return (
-                                        <div className="flex items-end gap-1 h-32 pt-4 border-b border-gray-800">
-                                            {inspectedChart30.map((d, idx) => {
-                                                const hPct = Math.round((d.count / maxVal) * 100);
-                                                return (
-                                                    <div key={idx} className="flex-1 flex flex-col items-center h-full justify-end">
-                                                        <div
-                                                            className="w-full bg-yellow-400 rounded-t-sm"
-                                                            style={{
-                                                                height: `${hPct}%`,
-                                                                minHeight: d.count > 0 ? "4px" : "2px",
-                                                                opacity: d.count > 0 ? 1 : 0.2,
-                                                            }}
-                                                            title={`${d.dateStr}: ${d.count} פעולות`}
-                                                        />
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    );
-                                })()}
-                            </div>
-
-                            <div className="bg-black/50 border border-gray-800 p-4 rounded-xl">
-                                <div className="text-xs font-bold text-yellow-400 mb-3">מאיפה צפו ({inspectedPointLogs.length})</div>
-                                {inspectedCountries.length === 0 ? (
-                                    <p className="text-xs text-gray-500">אין עדיין לוגים לגרעין זה.</p>
-                                ) : (
-                                    <div className="space-y-2 max-h-32 overflow-y-auto custom-scrollbar">
-                                        {inspectedCountries.map((c) => (
-                                            <div key={c.country} className="flex items-center justify-between text-xs bg-gray-900/70 px-2.5 py-1.5 rounded-lg">
-                                                <span>
-                                                    {getFlagEmoji(c.country)} {c.country}
-                                                </span>
-                                                <span className="font-bold text-yellow-400">{c.percent}%</span>
-                                            </div>
-                                        ))}
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* תקציב ותובנת AI אם קיימים */}
-                        {(inspectedPoint.budget != null || inspectedPoint.analytics?.aiInsight) && (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                                {inspectedPoint.budget != null && (
-                                    <div className="bg-black/50 border border-gray-800 p-4 rounded-xl">
-                                        <div className="font-bold text-yellow-400 mb-1">💰 תקציב מוגדר</div>
-                                        <div className="text-lg font-black text-white">₪{inspectedPoint.budget.toLocaleString()}</div>
-                                    </div>
-                                )}
-                                {inspectedPoint.analytics?.aiInsight && (
-                                    <div className="bg-black/50 border border-gray-800 p-4 rounded-xl">
-                                        <div className="font-bold text-yellow-400 mb-1">✨ תובנת AI שמורה</div>
-                                        <p className="text-gray-300 leading-relaxed">{inspectedPoint.analytics.aiInsight}</p>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-
-                        <div className="flex justify-end gap-2 pt-2 border-t border-gray-800">
-                            <Link
-                                href={`/?point=${inspectedPoint.id}`}
-                                className="bg-yellow-500 hover:bg-yellow-400 text-black px-4 py-2 rounded-xl text-xs font-extrabold transition"
-                            >
-                                🗺️ פתח גרעין במפה
-                            </Link>
                         </div>
                     </div>
                 </div>

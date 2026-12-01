@@ -1,39 +1,77 @@
+import crypto from "crypto";
 import { prisma } from "@/src/lib/prisma";
 import nodemailer from "nodemailer";
 
+export const runtime = "nodejs";
+
 export async function POST(req: Request) {
     try {
-        const { email } = await req.json();
+        const body = await req.json();
+        const normalizedEmail =
+            typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
 
-        const user = await prisma.user.findUnique({ where: { email } });
-        
+        if (!normalizedEmail) {
+            return Response.json({ error: "יש להזין כתובת אימייל" }, { status: 400 });
+        }
+
+        const user = await prisma.user.findUnique({
+            where: { email: normalizedEmail },
+        });
+
+        // מחזירים הצלחה גם אם המשתמש לא קיים כדי לא לחשוף אילו מיילים רשומים
         if (!user) {
             return Response.json({ success: true });
         }
 
-        const token = crypto.randomUUID();
-        const expires = new Date(Date.now() + 3600000); 
+        const emailUser = process.env.EMAIL_USER?.trim();
+        const emailPass = process.env.EMAIL_PASS?.replace(/\s+/g, "");
 
-        await prisma.passwordResetToken.create({
-            data: { email, token, expires }
+        if (!emailUser || !emailPass) {
+            console.error("Forgot password error: Missing EMAIL_USER or EMAIL_PASS env vars");
+            return Response.json(
+                { error: "שירות שליחת המיילים אינו מוגדר כרגע בשרת" },
+                { status: 500 }
+            );
+        }
+
+        const token = crypto.randomUUID();
+        const expires = new Date(Date.now() + 60 * 60 * 1000); // שעה
+
+        // מחיקת טוקנים קודמים של אותו מייל כדי למנוע התנגשות
+        await prisma.passwordResetToken.deleteMany({
+            where: { email: normalizedEmail },
         });
 
-        const url = new URL(req.url);
-        const resetLink = `${url.origin}/reset-password?token=${token}`;
-
-        // מגדירים את החיבור ל-Gmail שלנו
-        const transporter = nodemailer.createTransport({
-            service: "gmail",
-            auth: {
-                user: process.env.EMAIL_USER,
-                pass: process.env.EMAIL_PASS,
+        await prisma.passwordResetToken.create({
+            data: {
+                email: normalizedEmail,
+                token,
+                expires,
             },
         });
 
-        // מעצבים את תוכן המייל שהמשתמש יקבל
+        const baseUrl =
+            process.env.NEXTAUTH_URL ||
+            process.env.NEXT_PUBLIC_APP_URL ||
+            new URL(req.url).origin;
+        const resetLink = `${baseUrl.replace(/\/$/, "")}/reset-password?token=${token}`;
+
+        const transporter = nodemailer.createTransport({
+            host: "smtp.gmail.com",
+            port: 465,
+            secure: true,
+            auth: {
+                user: emailUser,
+                pass: emailPass,
+            },
+            connectionTimeout: 10000,
+            greetingTimeout: 10000,
+            socketTimeout: 15000,
+        });
+
         const mailOptions = {
-            from: `"JSeed" <${process.env.EMAIL_USER}>`,
-            to: email,
+            from: `"JSeed" <${emailUser}>`,
+            to: normalizedEmail,
             subject: "איפוס סיסמה לאפליקציית JSeed 🌱",
             html: `
                 <div dir="rtl" style="font-family: Arial, sans-serif; color: #333; max-width: 500px; margin: 0 auto; border: 1px solid #eee; border-radius: 10px; overflow: hidden;">
@@ -54,11 +92,9 @@ export async function POST(req: Request) {
             `,
         };
 
-        // שולחים בפועל!
         await transporter.sendMail(mailOptions);
 
         return Response.json({ success: true });
-      
     } catch (error) {
         console.error("Forgot password error:", error);
         return Response.json({ error: "Failed to send email" }, { status: 500 });

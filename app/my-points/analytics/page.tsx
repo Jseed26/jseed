@@ -21,9 +21,9 @@ function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
     const a =
         Math.sin(dLat / 2) * Math.sin(dLat / 2) +
         Math.cos((lat1 * Math.PI) / 180) *
-        Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -50,8 +50,6 @@ type PointStat = {
         clicks: number;
         shares?: number;
         joins: number;
-        aiInsight?: string | null;
-        aiInsightAt?: string | null;
     } | null;
     linkClicks: number;
 };
@@ -65,17 +63,6 @@ type BenchmarkPoint = {
     saves: number;
     interactions: number;
     isMine: boolean;
-};
-
-type GlobalStats = {
-    year: number;
-    totalParticipants: number;
-    countriesCount: number;
-    totalSeeds: number;
-    totalInitiatives: number;
-    leadingCategory: string;
-    annualGrowthPct: number;
-    categoryTrends: { category: string; total: number; isTrendingUp: boolean }[];
 };
 
 const categoryLabels: Record<string, string> = {
@@ -97,21 +84,10 @@ export default function UserAnalyticsDashboard() {
     const [pointStats, setPointStats] = useState<PointStat[]>([]);
     const [userPoints, setUserPoints] = useState<{ id: number; name: string }[]>([]);
     const [benchmarkPoints, setBenchmarkPoints] = useState<BenchmarkPoint[]>([]);
-    const [globalStats, setGlobalStats] = useState<GlobalStats | null>(null);
     const [selectedPointId, setSelectedPointId] = useState<string>("ALL");
 
     const [isFromAdmin, setIsFromAdmin] = useState(false);
-
-    // מצבי AI
-    const [aiInsight, setAiInsight] = useState<string>("");
-    const [isLoadingInsight, setIsLoadingInsight] = useState(false);
-    const [aiQuestion, setAiQuestion] = useState("");
-    const [aiAnswer, setAiAnswer] = useState("");
-    const [isAskingAi, setIsAskingAi] = useState(false);
-
-    // מצבי תקציב ו-ROI
-    const [budgetInput, setBudgetInput] = useState<string>("");
-    const [isSavingBudget, setIsSavingBudget] = useState(false);
+    const [returnCommunityId, setReturnCommunityId] = useState<string | null>(null);
 
     useEffect(() => {
         if (status === "unauthenticated") {
@@ -123,9 +99,11 @@ export default function UserAnalyticsDashboard() {
         const params = new URLSearchParams(window.location.search);
         const pointIdParam = params.get("pointId");
         const fromAdminParam = params.get("from") === "admin";
+        const commIdParam = params.get("communityId");
 
         if (pointIdParam) setSelectedPointId(pointIdParam);
         if (fromAdminParam) setIsFromAdmin(true);
+        if (commIdParam) setReturnCommunityId(commIdParam);
 
         const apiUrl = pointIdParam
             ? `/api/my-points/analytics?pointId=${encodeURIComponent(pointIdParam)}`
@@ -139,105 +117,11 @@ export default function UserAnalyticsDashboard() {
                     setPointStats(data.pointStats || []);
                     setUserPoints(data.userPoints || []);
                     setBenchmarkPoints(data.benchmarkPoints || []);
-                    setGlobalStats(data.globalStats || null);
                 }
                 setIsLoading(false);
             })
             .catch(() => setIsLoading(false));
     }, [status, router]);
-
-    useEffect(() => {
-        setAiAnswer("");
-        if (selectedPointId === "ALL") {
-            setBudgetInput("");
-            setAiInsight("");
-        } else {
-            const found = pointStats.find((p) => p.id === Number(selectedPointId));
-            setBudgetInput(found?.budget != null ? String(found.budget) : "");
-            setAiInsight(found?.analytics?.aiInsight || "");
-        }
-    }, [selectedPointId, pointStats]);
-
-    async function generateInsight(forceRefresh = false) {
-        setIsLoadingInsight(true);
-        try {
-            const res = await fetch("/api/my-points/analytics/ai-insight", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ pointId: selectedPointId, forceRefresh }),
-            });
-            const data = await res.json();
-            if (data.insight) {
-                setAiInsight(data.insight);
-                if (selectedPointId !== "ALL") {
-                    setPointStats((prev) =>
-                        prev.map((p) =>
-                            p.id === Number(selectedPointId)
-                                ? {
-                                    ...p,
-                                    analytics: {
-                                        views: p.analytics?.views || 0,
-                                        clicks: p.analytics?.clicks || 0,
-                                        shares: p.analytics?.shares || 0,
-                                        joins: p.analytics?.joins || 0,
-                                        aiInsight: data.insight,
-                                        aiInsightAt: new Date().toISOString(),
-                                    },
-                                }
-                                : p
-                        )
-                    );
-                }
-            }
-        } catch (e) {
-            console.error(e);
-        } finally {
-            setIsLoadingInsight(false);
-        }
-    }
-
-    async function handleAskAi(e: React.FormEvent) {
-        e.preventDefault();
-        if (!aiQuestion.trim() || isAskingAi) return;
-        setIsAskingAi(true);
-        try {
-            const res = await fetch("/api/my-points/analytics/ai-insight", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ pointId: selectedPointId, question: aiQuestion }),
-            });
-            const data = await res.json();
-            if (data.answer) setAiAnswer(data.answer);
-        } catch (e) {
-            console.error(e);
-        } finally {
-            setIsAskingAi(false);
-        }
-    }
-
-    async function handleSaveBudget() {
-        if (selectedPointId === "ALL" || isSavingBudget) return;
-        setIsSavingBudget(true);
-        try {
-            const res = await fetch("/api/my-points/analytics/budget", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ pointId: Number(selectedPointId), budget: budgetInput }),
-            });
-            const data = await res.json();
-            if (res.ok) {
-                setPointStats((prev) =>
-                    prev.map((p) =>
-                        p.id === Number(selectedPointId) ? { ...p, budget: data.budget } : p
-                    )
-                );
-            }
-        } catch (e) {
-            console.error(e);
-        } finally {
-            setIsSavingBudget(false);
-        }
-    }
 
     if (isLoading || status === "loading") {
         return (
@@ -260,17 +144,20 @@ export default function UserAnalyticsDashboard() {
         );
     }
 
-    const filteredLogs = selectedPointId === "ALL"
-        ? logs
-        : logs.filter((l) => l.pointId === Number(selectedPointId));
+    const filteredLogs =
+        selectedPointId === "ALL"
+            ? logs
+            : logs.filter((l) => l.pointId === Number(selectedPointId));
 
-    const filteredStats = selectedPointId === "ALL"
-        ? pointStats
-        : pointStats.filter((p) => p.id === Number(selectedPointId));
+    const filteredStats =
+        selectedPointId === "ALL"
+            ? pointStats
+            : pointStats.filter((p) => p.id === Number(selectedPointId));
 
-    const selectedPointObj = selectedPointId !== "ALL"
-        ? pointStats.find((p) => p.id === Number(selectedPointId))
-        : null;
+    const selectedPointObj =
+        selectedPointId !== "ALL"
+            ? pointStats.find((p) => p.id === Number(selectedPointId))
+            : null;
 
     const totals = filteredStats.reduce(
         (acc, p) => {
@@ -278,17 +165,16 @@ export default function UserAnalyticsDashboard() {
             acc.saves += p._count.savedBy;
             acc.shares += p.analytics?.shares || 0;
             acc.clicks += p.analytics?.clicks || p.linkClicks || 0;
-            acc.budget += p.budget || 0;
             if (p.category === "chai") {
                 acc.joins += p.analytics?.joins || 0;
                 acc.createdSeeds += p.createdSeeds || 0;
             }
             return acc;
         },
-        { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0, createdSeeds: 0, budget: 0 }
+        { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0, createdSeeds: 0 }
     );
 
-    // גרף 30 יום + חישוב צמיחה ומשתמשים חוזרים (כרטיס 3)
+    // גרף 30 יום + צמיחה וחוזרים
     const chartData = [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -318,16 +204,17 @@ export default function UserAnalyticsDashboard() {
 
     const last30Logs = filteredLogs.filter((l) => new Date(l.createdAt).getTime() >= thirtyDaysAgoMs);
     const prev30Logs = filteredLogs.filter((l) => {
-        const t = new Date(l.createdAt).getTime();
-        return t >= sixtyDaysAgoMs && t < thirtyDaysAgoMs;
+        const ts = new Date(l.createdAt).getTime();
+        return ts >= sixtyDaysAgoMs && ts < thirtyDaysAgoMs;
     });
 
     const activeLast30 = last30Logs.length;
-    const growthPct = prev30Logs.length > 0
-        ? Math.round(((activeLast30 - prev30Logs.length) / prev30Logs.length) * 100)
-        : activeLast30 > 0
-            ? 100
-            : 0;
+    const growthPct =
+        prev30Logs.length > 0
+            ? Math.round(((activeLast30 - prev30Logs.length) / prev30Logs.length) * 100)
+            : activeLast30 > 0
+                ? 100
+                : 0;
 
     const userActionCounts: Record<string, number> = {};
     last30Logs.forEach((l) => {
@@ -337,9 +224,8 @@ export default function UserAnalyticsDashboard() {
     });
     const uniqueLoggedUsers = Object.keys(userActionCounts).length;
     const returningLoggedUsers = Object.values(userActionCounts).filter((c) => c > 1).length;
-    const returningPct = uniqueLoggedUsers > 0
-        ? Math.round((returningLoggedUsers / uniqueLoggedUsers) * 100)
-        : 0;
+    const returningPct =
+        uniqueLoggedUsers > 0 ? Math.round((returningLoggedUsers / uniqueLoggedUsers) * 100) : 0;
 
     // צפיות לפי שעה ביום (0-23)
     const hourlyViews = Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 }));
@@ -364,26 +250,27 @@ export default function UserAnalyticsDashboard() {
             percent: Math.round((count / totalCountryLogs) * 100),
         }));
 
-    // עומק מעורבות (כרטיס 10) + 12 חודשים עונתיים
+    // עומק מעורבות + 12 חודשים עונתיים
     const safeViews = Math.max(totals.views, 1);
     const saveRate = Math.min(100, Math.round((totals.saves / safeViews) * 100));
     const shareRate = Math.min(100, Math.round((totals.shares / safeViews) * 100));
     const clickRate = Math.min(100, Math.round((totals.clicks / safeViews) * 100));
     const joinRate = Math.min(100, Math.round((totals.joins / safeViews) * 100));
     const createdRate = Math.min(100, Math.round((totals.createdSeeds / safeViews) * 100));
-    const engagementScore = totals.views === 0
-        ? 0
-        : Math.min(
-            100,
-            Math.round(
-                saveRate * 0.3 +
-                shareRate * 0.2 +
-                clickRate * 0.15 +
-                joinRate * 0.2 +
-                createdRate * 0.15 +
-                (totals.views > 10 ? 20 : 5)
-            )
-        );
+    const engagementScore =
+        totals.views === 0
+            ? 0
+            : Math.min(
+                  100,
+                  Math.round(
+                      saveRate * 0.3 +
+                          shareRate * 0.2 +
+                          clickRate * 0.15 +
+                          joinRate * 0.2 +
+                          createdRate * 0.15 +
+                          (totals.views > 10 ? 20 : 5)
+                  )
+              );
 
     const monthlySeasonal = Array.from({ length: 12 }, (_, mIdx) => ({
         monthIndex: mIdx,
@@ -396,23 +283,15 @@ export default function UserAnalyticsDashboard() {
     });
     const maxSeasonal = Math.max(...monthlySeasonal.map((m) => m.count), 1);
 
-    // נתוני התפשטות יוזמות (כרטיס 2)
+    // התפשטות יוזמות
     const initiativeStats = filteredStats.filter((p) => p.category === "chai");
     const initViews = initiativeStats.reduce((s, p) => s + (p.analytics?.views || p._count.viewedBy || 0), 0);
     const initJoins = initiativeStats.reduce((s, p) => s + (p.analytics?.joins || 0), 0);
     const initCreated = initiativeStats.reduce((s, p) => s + (p.createdSeeds || 0), 0);
-    const initConversionPct = initViews > 0 ? Math.min(100, Math.round(((initJoins + initCreated) / initViews) * 100)) : 0;
+    const initConversionPct =
+        initViews > 0 ? Math.min(100, Math.round(((initJoins + initCreated) / initViews) * 100)) : 0;
 
-    // חישובי ROI
-    const totalInteractions = totals.saves + totals.shares + totals.clicks + totals.joins + totals.createdSeeds;
-    const costPerParticipant = totals.budget > 0 && totalInteractions > 0
-        ? (totals.budget / totalInteractions).toFixed(1)
-        : "0";
-    const costPerView = totals.budget > 0 && totals.views > 0
-        ? (totals.budget / totals.views).toFixed(1)
-        : "0";
-
-    // חישובי כרטיס 4 (רדיוס 5/10/25 ק"מ) וכרטיס 9 (מפת פערים)
+    // רדיוס 5/10/25 ק"מ + מפת פערים
     const anchorPoint = selectedPointObj || pointStats[0];
     const anchorLat = Number(anchorPoint?.latitude || 31.7683);
     const anchorLng = Number(anchorPoint?.longitude || 35.2137);
@@ -439,9 +318,7 @@ export default function UserAnalyticsDashboard() {
         { name: "דרום-מזרח", check: (p: BenchmarkPoint) => p.latitude < anchorLat && p.longitude >= anchorLng },
         { name: "דרום-מערב", check: (p: BenchmarkPoint) => p.latitude < anchorLat && p.longitude < anchorLng },
     ];
-    const emptyQuadrants = quadrants.filter(
-        (q) => !r25.some((p) => p.distKm > 0.2 && q.check(p))
-    );
+    const emptyQuadrants = quadrants.filter((q) => !r25.some((p) => p.distKm > 0.2 && q.check(p)));
 
     const nearbyCommunitiesToConnect = r25.filter(
         (p) => !p.isMine && (p.category === "leaf" || p.category === "chai")
@@ -450,7 +327,8 @@ export default function UserAnalyticsDashboard() {
         (p) => !p.isMine && (p.category === "triangle" || p.category === "star")
     );
 
-    // חישובי כרטיס 7 (השוואה אנונימית)
+    // השוואה אנונימית
+    const totalInteractions = totals.saves + totals.shares + totals.clicks + totals.joins + totals.createdSeeds;
     const targetCategory = selectedPointObj?.category || null;
     const sameCategoryPeers = benchmarkPoints.filter(
         (p) => !p.isMine && (!targetCategory || p.category === targetCategory)
@@ -474,13 +352,15 @@ export default function UserAnalyticsDashboard() {
         comparisonPool.reduce((s, p) => s + (p.views > 0 ? (p.saves / p.views) * 100 : 0), 0) /
         Math.max(comparisonPool.length, 1);
 
-    const multiplierNum = peerAvgInteractions > 0 ? myAvgInteractions / peerAvgInteractions : myAvgInteractions > 0 ? 1.5 : 1;
+    const multiplierNum =
+        peerAvgInteractions > 0 ? myAvgInteractions / peerAvgInteractions : myAvgInteractions > 0 ? 1.5 : 1;
     const multiplierLabel = `${Math.max(0.1, multiplierNum).toFixed(1)}x`;
 
     const lowerPeersCount = comparisonPool.filter((p) => p.interactions <= myAvgInteractions).length;
-    const percentileRank = comparisonPool.length > 0
-        ? Math.min(99, Math.max(10, Math.round((lowerPeersCount / comparisonPool.length) * 100)))
-        : 50;
+    const percentileRank =
+        comparisonPool.length > 0
+            ? Math.min(99, Math.max(10, Math.round((lowerPeersCount / comparisonPool.length) * 100)))
+            : 50;
 
     const benchmarkBars = [
         {
@@ -503,65 +383,65 @@ export default function UserAnalyticsDashboard() {
         },
     ];
 
-    const handleShareTransparentReport = () => {
-        const title = selectedPointObj ? selectedPointObj.name : "כל הגרעינים שלי ב-JSeed";
-        const reportText = `📊 דוח שקיפות והשפעה — ${title}\n👁️ צפיות: ${totals.views}\n⭐ שמירות: ${totals.saves}\n📤 שיתופים: ${totals.shares}\n🔗 כניסות לאתר: ${totals.clicks}\n🤝 השתתפויות: ${totals.joins}\n🌱 יצרו גרעין: ${totals.createdSeeds}${totals.budget > 0 ? `\n💰 תקציב: ₪${totals.budget.toLocaleString()} (₪${costPerParticipant} לכל פעולה)` : ""}`;
-        if (navigator.share) {
-            navigator.share({ title: `דוח JSeed - ${title}`, text: reportText }).catch(() => { });
-        } else {
-            navigator.clipboard.writeText(reportText);
-            alert("דוח השקיפות הועתק ללוח!");
-        }
-    };
+    const backHref = isFromAdmin
+        ? `/admin${returnCommunityId ? `?communityId=${returnCommunityId}` : ""}#seed-explorer`
+        : "/my-points?tab=my";
 
     return (
         <div className="min-h-screen bg-[#070709] text-white p-4 sm:p-8 pb-32 font-sans" dir="rtl">
             <div className="max-w-5xl mx-auto">
-
-                {/* כותרת עליונה */}
+                {/* כותרת עליונה — שם הגרעין מוגדל ובולט */}
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 border-b border-zinc-800 pb-6">
-                    <div>
-                        <h1 className="text-2xl sm:text-3xl font-extrabold text-yellow-400 flex items-center gap-3">
-                            <span className="bg-yellow-500/10 p-2 rounded-xl border border-yellow-500/30">📊</span>
-                            JSeed Dashboard
+                    <div className="space-y-1.5">
+                        <div className="flex items-center gap-2 text-xs font-bold text-yellow-500/80 uppercase tracking-wider">
+                            <span>📊</span>
+                            <span>
+                                {selectedPointObj
+                                    ? `נתוני גרעין #${selectedPointObj.id} · ${categoryLabels[selectedPointObj.category] || selectedPointObj.category}`
+                                    : "JSeed · נתוני הגרעינים שלי"}
+                            </span>
+                        </div>
+                        <h1 className="text-3xl sm:text-5xl font-black text-transparent bg-clip-text bg-gradient-to-l from-yellow-300 via-yellow-400 to-yellow-600 leading-tight">
+                            {selectedPointObj ? selectedPointObj.name : "כל הגרעינים שלי"}
                         </h1>
-                        <p className="text-zinc-400 text-sm mt-1">
-                            {selectedPointObj ? `נתונים עבור: ${selectedPointObj.name}` : "כל הנתונים במצטבר, בלי חשיפת פרטי משתתפים."}
+                        <p className="text-zinc-400 text-xs sm:text-sm">
+                            {selectedPointObj?.address
+                                ? `📍 ${selectedPointObj.address}`
+                                : "כל הנתונים במצטבר, בלי חשיפת פרטי משתתפים."}
                         </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto print:hidden">
-                        <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto print:hidden">
-                            {!isFromAdmin ? (
-                                <select
-                                    className="bg-zinc-950 border border-zinc-700 text-white p-2.5 rounded-xl text-sm focus:outline-none focus:border-yellow-500 flex-1 sm:flex-none font-bold"
-                                    value={selectedPointId}
-                                    onChange={(e) => setSelectedPointId(e.target.value)}
-                                >
-                                    <option value="ALL">כל הגרעינים שלי ({userPoints.length})</option>
-                                    {userPoints.map((p) => (
-                                        <option key={p.id} value={p.id}>{p.name}</option>
-                                    ))}
-                                </select>
-                            ) : (
-                                <span className="bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-3 py-2 rounded-xl text-xs font-bold">
-                                    תצוגת מנהל · גרעין #{selectedPointId}
-                                </span>
-                            )}
-                            <button
-                                onClick={() => window.print()}
-                                className="bg-yellow-500 hover:bg-yellow-400 text-black px-4 py-2.5 rounded-xl text-sm font-bold transition whitespace-nowrap"
+                        {!isFromAdmin ? (
+                            <select
+                                className="bg-zinc-950 border border-zinc-700 text-white p-2.5 rounded-xl text-sm focus:outline-none focus:border-yellow-500 flex-1 sm:flex-none font-bold"
+                                value={selectedPointId}
+                                onChange={(e) => setSelectedPointId(e.target.value)}
                             >
-                                📄 הפק דוח (PDF)
-                            </button>
-                            <Link
-                                href={isFromAdmin ? "/admin#seed-explorer" : "/my-points?tab=my"}
-                                className="bg-zinc-800 hover:bg-zinc-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition whitespace-nowrap border border-zinc-700"
-                            >
-                                {isFromAdmin ? "חזרה לאדמין" : "חזרה"}
-                            </Link>
-                        </div>
-
+                                <option value="ALL">כל הגרעינים שלי ({userPoints.length})</option>
+                                {userPoints.map((p) => (
+                                    <option key={p.id} value={p.id}>
+                                        {p.name}
+                                    </option>
+                                ))}
+                            </select>
+                        ) : (
+                            <span className="bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-3 py-2 rounded-xl text-xs font-bold">
+                                תצוגת מנהל · גרעין #{selectedPointId}
+                            </span>
+                        )}
+                        <button
+                            onClick={() => window.print()}
+                            className="bg-yellow-500 hover:bg-yellow-400 text-black px-4 py-2.5 rounded-xl text-sm font-bold transition whitespace-nowrap"
+                        >
+                            📄 הפק דוח (PDF)
+                        </button>
+                        <Link
+                            href={backHref}
+                            className="bg-zinc-800 hover:bg-zinc-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold transition whitespace-nowrap border border-zinc-700"
+                        >
+                            {isFromAdmin ? "חזרה לניהול" : "חזרה"}
+                        </Link>
                     </div>
                 </div>
 
@@ -593,7 +473,7 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* כרטיס 2: התפשטות יוזמות (מוצג כשיש יוזמות בבחירה) */}
+                {/* התפשטות יוזמות */}
                 {initiativeStats.length > 0 && (
                     <div className="bg-zinc-900/60 border border-yellow-500/20 rounded-2xl p-6 mb-6">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
@@ -625,7 +505,7 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 )}
 
-                {/* צפיות לפי שעה + עומק מעורבות (כולל 4 שלבי משפך + 12 חודשים עונתיים) */}
+                {/* צפיות לפי שעה + עומק מעורבות */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
                     <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between">
                         <div>
@@ -639,7 +519,11 @@ export default function UserAnalyticsDashboard() {
                                     <div key={h.hour} className="flex-1 flex flex-col items-center h-full justify-end group">
                                         <div
                                             className="w-full bg-yellow-500/80 hover:bg-yellow-400 rounded-t-sm transition-all"
-                                            style={{ height: `${heightPct}%`, minHeight: h.count > 0 ? "4px" : "2px", opacity: h.count > 0 ? 1 : 0.2 }}
+                                            style={{
+                                                height: `${heightPct}%`,
+                                                minHeight: h.count > 0 ? "4px" : "2px",
+                                                opacity: h.count > 0 ? 1 : 0.2,
+                                            }}
                                             title={`${String(h.hour).padStart(2, "0")}:00 — ${h.count} פעולות`}
                                         />
                                         {h.hour % 6 === 0 && (
@@ -651,7 +535,6 @@ export default function UserAnalyticsDashboard() {
                         </div>
                     </div>
 
-                    {/* כרטיס 10: עומק מעורבות + שיאים עונתיים (12 חודשים) */}
                     <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between space-y-5">
                         <div className="flex items-center justify-between">
                             <div>
@@ -684,7 +567,6 @@ export default function UserAnalyticsDashboard() {
                             ))}
                         </div>
 
-                        {/* גרף שיאים עונתיים (12 חודשים) */}
                         <div className="pt-2 border-t border-zinc-800/80">
                             <div className="text-[11px] text-zinc-400 font-bold mb-2">שיאים עונתיים (חגים ומועדים)</div>
                             <div className="flex items-end gap-1.5 h-20">
@@ -710,7 +592,7 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* כרטיס 3: 30 ימים אחרונים (עם פעילים, חוזרים וצמיחה) + מאיפה צפו */}
+                {/* 30 ימים אחרונים + מאיפה צפו */}
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
                     <div className="lg:col-span-2 bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between space-y-4">
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -785,7 +667,7 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* כרטיס 4 (אזור / עיר לפי רדיוס) + כרטיס 9 (מפת פערים והזדמנויות) */}
+                {/* רדיוס + מפת פערים */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
                     <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between space-y-4">
                         <div>
@@ -883,13 +765,15 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* כרטיס 7: השוואה אנונימית מול גרעינים דומים */}
+                {/* השוואה אנונימית */}
                 <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 mb-6 space-y-5">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                             <h2 className="text-base font-bold text-yellow-400">השוואה אנונימית</h2>
                             <p className="text-xs text-zinc-400">
-                                מול גרעינים דומים {targetCategory ? `בקטגוריית ${categoryLabels[targetCategory] || targetCategory}` : "בפלטפורמה"} · קבוצה של {comparisonPool.length} גרעינים
+                                מול גרעינים דומים{" "}
+                                {targetCategory ? `בקטגוריית ${categoryLabels[targetCategory] || targetCategory}` : "בפלטפורמה"} · קבוצה של{" "}
+                                {comparisonPool.length} גרעינים
                             </p>
                         </div>
                         <span className="text-[11px] text-zinc-400 bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-lg w-fit">
@@ -939,231 +823,6 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* תובנות חכמות (AI) + עלות מול השפעה (ROI) */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-                    <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <h2 className="text-base font-bold text-yellow-400">תובנות חכמות</h2>
-                                <p className="text-xs text-zinc-400">סיכום שבועי · תחזית · שאלה חופשית</p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={() => generateInsight(true)}
-                                disabled={isLoadingInsight}
-                                className="bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-xl text-xs font-bold transition disabled:opacity-50"
-                            >
-                                {isLoadingInsight ? "מנתח..." : "✨ הפק תובנה"}
-                            </button>
-                        </div>
-
-                        <div className="bg-zinc-950 border border-zinc-800 p-4 rounded-xl text-xs leading-relaxed text-zinc-200 flex items-start gap-2.5">
-                            <span className="bg-yellow-500 text-black font-black text-[10px] px-1.5 py-0.5 rounded shrink-0 mt-0.5">
-                                AI
-                            </span>
-                            <p>
-                                {aiInsight ||
-                                    "לחצי על 'הפק תובנה' כדי שה-AI ינתח את מגמות הצפייה, ההצטרפות והמדינות וימליץ על הצעד הבא."}
-                            </p>
-                        </div>
-
-                        <form onSubmit={handleAskAi} className="space-y-2.5">
-                            <div className="flex gap-2">
-                                <input
-                                    type="text"
-                                    value={aiQuestion}
-                                    onChange={(e) => setAiQuestion(e.target.value)}
-                                    placeholder="שאלי שאלה חופשית על הנתונים..."
-                                    className="flex-1 bg-zinc-950 border border-zinc-800 focus:border-yellow-500 rounded-xl px-3 py-2 text-xs text-white outline-none"
-                                />
-                                <button
-                                    type="submit"
-                                    disabled={isAskingAi || !aiQuestion.trim()}
-                                    className="bg-zinc-800 hover:bg-yellow-500 hover:text-black text-yellow-400 px-4 py-2 rounded-xl text-xs font-bold transition disabled:opacity-50"
-                                >
-                                    {isAskingAi ? "..." : "שאל"}
-                                </button>
-                            </div>
-
-                            {aiAnswer && (
-                                <div className="bg-yellow-500/5 border border-yellow-500/30 p-3.5 rounded-xl text-xs text-zinc-200 leading-relaxed flex items-start gap-2">
-                                    <span className="bg-yellow-500 text-black font-black text-[10px] px-1.5 py-0.5 rounded shrink-0 mt-0.5">
-                                        AI
-                                    </span>
-                                    <p>{aiAnswer}</p>
-                                </div>
-                            )}
-                        </form>
-                    </div>
-
-                    <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between space-y-4">
-                        <div className="flex items-start justify-between gap-2">
-                            <div>
-                                <h2 className="text-base font-bold text-yellow-400">עלות מול השפעה</h2>
-                                <p className="text-xs text-zinc-400">ROI לתורמים וניהול תקציב</p>
-                            </div>
-                            {selectedPointId !== "ALL" && (
-                                <div className="flex items-center gap-1.5">
-                                    <input
-                                        type="number"
-                                        min="0"
-                                        value={budgetInput}
-                                        onChange={(e) => setBudgetInput(e.target.value)}
-                                        placeholder="תקציב ₪"
-                                        className="w-24 bg-zinc-950 border border-zinc-700 focus:border-yellow-500 rounded-lg px-2.5 py-1 text-xs text-white outline-none"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={handleSaveBudget}
-                                        disabled={isSavingBudget}
-                                        className="bg-zinc-800 hover:bg-zinc-700 text-yellow-400 px-2.5 py-1 rounded-lg text-xs font-bold transition"
-                                    >
-                                        {isSavingBudget ? "..." : "שמור"}
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2.5 text-center">
-                            <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-xl">
-                                <div className="text-lg font-black text-white">₪{totals.budget.toLocaleString()}</div>
-                                <div className="text-[10px] text-zinc-400 mt-0.5">תקציב / תרומה</div>
-                            </div>
-                            <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-xl">
-                                <div className="text-lg font-black text-yellow-400">₪{costPerParticipant}</div>
-                                <div className="text-[10px] text-zinc-400 mt-0.5">לכל אינטראקציה</div>
-                            </div>
-                            <div className="bg-zinc-950 border border-zinc-800 p-3 rounded-xl">
-                                <div className="text-lg font-black text-yellow-200">₪{costPerView}</div>
-                                <div className="text-[10px] text-zinc-400 mt-0.5">לכל צפייה</div>
-                            </div>
-                        </div>
-
-                        <div className="space-y-2 text-xs">
-                            <div className="flex items-center justify-between text-zinc-400">
-                                <span>יחס השפעה (אינטראקציות מתוך צפיות)</span>
-                                <span className="font-mono text-yellow-400 font-bold">
-                                    {totals.views > 0 ? Math.min(100, Math.round((totalInteractions / totals.views) * 100)) : 0}%
-                                </span>
-                            </div>
-                            <div className="w-full bg-zinc-950 h-2.5 rounded-full overflow-hidden border border-zinc-800">
-                                <div
-                                    className="bg-yellow-500 h-full rounded-full transition-all"
-                                    style={{
-                                        width: `${totals.views > 0 ? Math.min(100, Math.round((totalInteractions / totals.views) * 100)) : 0}%`,
-                                    }}
-                                />
-                            </div>
-                        </div>
-
-                        <button
-                            type="button"
-                            onClick={handleShareTransparentReport}
-                            className="w-full bg-yellow-500 hover:bg-yellow-400 text-black py-2.5 rounded-xl text-xs font-extrabold transition"
-                        >
-                            שתף דוח שקוף
-                        </button>
-                    </div>
-                </div>
-
-                {/* 🌟 כרטיס 5 (הרשת העולמית · מבט מקרו) + כרטיס 12 (מצב העולם היהודי · דוח שנתי) */}
-                {globalStats && (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
-                        {/* כרטיס 5: הרשת העולמית */}
-                        <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6 flex flex-col justify-between space-y-4">
-                            <div>
-                                <h2 className="text-base font-bold text-yellow-400">הרשת העולמית</h2>
-                                <p className="text-xs text-zinc-400 mt-0.5">מקרו · מפת העולם היהודי</p>
-                            </div>
-
-                            {/* מפת נקודות מופשטת */}
-                            <div className="relative h-28 bg-zinc-950 border border-zinc-800/80 rounded-2xl overflow-hidden flex items-center justify-center">
-                                <div className="grid grid-cols-12 gap-2.5 opacity-85 px-4">
-                                    {Array.from({ length: 36 }).map((_, idx) => {
-                                        const isBright = [2, 5, 7, 13, 14, 15, 19, 20, 26, 27, 31].includes(idx);
-                                        return (
-                                            <span
-                                                key={idx}
-                                                className={`w-1.5 h-1.5 rounded-full ${isBright
-                                                        ? "bg-yellow-400 shadow-[0_0_8px_#fbbf24]"
-                                                        : "bg-yellow-500/25"
-                                                    }`}
-                                            />
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
-                            <div className="space-y-2">
-                                <div className="text-[11px] text-zinc-400 font-bold">מגמות פעילות בפלטפורמה</div>
-                                <div className="flex flex-wrap gap-2">
-                                    {globalStats.categoryTrends.map((ct) => (
-                                        <span
-                                            key={ct.category}
-                                            className="bg-zinc-950 border border-zinc-800 px-3 py-1 rounded-lg text-xs font-bold text-yellow-300"
-                                        >
-                                            {categoryLabels[ct.category] || ct.category}{" "}
-                                            <span className="text-yellow-400">{ct.isTrendingUp ? "↑" : "→"}</span>
-                                        </span>
-                                    ))}
-                                </div>
-                            </div>
-
-                            <div className="bg-zinc-950 border border-zinc-800 px-3.5 py-2.5 rounded-xl flex items-center justify-between text-xs">
-                                <span className="text-zinc-400">פריסה גלובלית פעילה</span>
-                                <span className="font-bold text-yellow-400">
-                                    {globalStats.totalSeeds.toLocaleString()} גרעינים ב-{globalStats.countriesCount} מדינות
-                                </span>
-                            </div>
-                        </div>
-
-                        {/* כרטיס 12: מצב העולם היהודי · דוח שנתי מצטבר */}
-                        <div className="bg-zinc-900/60 border border-yellow-500/25 rounded-2xl p-6 flex flex-col justify-between space-y-4">
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <h2 className="text-base font-bold text-yellow-400">מצב העולם היהודי</h2>
-                                    <p className="text-xs text-zinc-400 mt-0.5">דוח שנתי מצטבר · מתנה לכל יוצר בפלטפורמה</p>
-                                </div>
-                                <span className="bg-yellow-500/15 border border-yellow-500/40 text-yellow-400 font-black text-base px-3.5 py-1 rounded-xl">
-                                    {globalStats.year}
-                                </span>
-                            </div>
-
-                            <div className="grid grid-cols-3 gap-2.5 text-center">
-                                <div className="bg-zinc-950 border border-zinc-800 p-3.5 rounded-xl">
-                                    <div className="text-xl font-black text-white">
-                                        {globalStats.totalParticipants.toLocaleString()}
-                                    </div>
-                                    <div className="text-[10px] text-zinc-400 mt-0.5">אינטראקציות</div>
-                                </div>
-                                <div className="bg-zinc-950 border border-zinc-800 p-3.5 rounded-xl">
-                                    <div className="text-xl font-black text-yellow-400">{globalStats.countriesCount}</div>
-                                    <div className="text-[10px] text-zinc-400 mt-0.5">מדינות</div>
-                                </div>
-                                <div className="bg-zinc-950 border border-zinc-800 p-3.5 rounded-xl">
-                                    <div className="text-xl font-black text-yellow-200">
-                                        {globalStats.totalInitiatives.toLocaleString()}
-                                    </div>
-                                    <div className="text-[10px] text-zinc-400 mt-0.5">יוזמות פעילות</div>
-                                </div>
-                            </div>
-
-                            <div className="space-y-2 text-xs bg-zinc-950 border border-zinc-800 p-3.5 rounded-xl">
-                                <div className="flex items-center justify-between">
-                                    <span className="text-zinc-400">הנושא המוביל</span>
-                                    <span className="font-bold text-yellow-400">
-                                        {categoryLabels[globalStats.leadingCategory] || globalStats.leadingCategory}
-                                    </span>
-                                </div>
-                                <div className="flex items-center justify-between">
-                                    <span className="text-zinc-400">צמיחה שנתית</span>
-                                    <span className="font-bold text-yellow-300">+{globalStats.annualGrowthPct}%</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-
                 {/* טבלת דירוג גרעינים */}
                 {selectedPointId === "ALL" && (
                     <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6">
@@ -1182,14 +841,22 @@ export default function UserAnalyticsDashboard() {
                                 </thead>
                                 <tbody>
                                     {pointStats
-                                        .sort((a, b) => (b.analytics?.views || b._count.viewedBy) - (a.analytics?.views || a._count.viewedBy))
+                                        .sort(
+                                            (a, b) =>
+                                                (b.analytics?.views || b._count.viewedBy) -
+                                                (a.analytics?.views || a._count.viewedBy)
+                                        )
                                         .map((p) => (
                                             <tr key={p.id} className="border-b border-zinc-800/50 hover:bg-white/[0.02]">
                                                 <td className="p-4 font-bold text-white truncate max-w-[200px]">{p.name}</td>
-                                                <td className="p-4 text-center font-bold text-zinc-200">{p.analytics?.views || p._count.viewedBy || 0}</td>
+                                                <td className="p-4 text-center font-bold text-zinc-200">
+                                                    {p.analytics?.views || p._count.viewedBy || 0}
+                                                </td>
                                                 <td className="p-4 text-center font-bold text-yellow-400">{p._count.savedBy || 0}</td>
                                                 <td className="p-4 text-center font-bold text-yellow-200">{p.analytics?.shares || 0}</td>
-                                                <td className="p-4 text-center font-bold text-yellow-300">{p.analytics?.clicks || p.linkClicks || 0}</td>
+                                                <td className="p-4 text-center font-bold text-yellow-300">
+                                                    {p.analytics?.clicks || p.linkClicks || 0}
+                                                </td>
                                                 <td className="p-4 text-center">
                                                     <button
                                                         onClick={() => setSelectedPointId(String(p.id))}
