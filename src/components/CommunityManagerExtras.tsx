@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import AppIcon from "@/src/components/AppIcon";
+import { AdminExcelExportInput, exportAdminDashboardToExcel } from "@/src/lib/exportExcel";
 
 type InviteCode = {
     id: number;
@@ -236,18 +238,18 @@ export function CommunityManagerInsights({
     }
 
     function handleShareTransparentReport() {
-        const reportText = `📊 דוח שקיפות והשפעה — קהילת ${communityName} ב-JSeed\n👁️ צפיות: ${totals.views}\n⭐ שמירות: ${totals.saves}\n📤 שיתופים: ${totals.shares}\n🔗 כניסות לאתר: ${totals.clicks}\n🤝 השתתפויות: ${totals.joins}\n🌱 יצרו גרעין: ${totals.createdSeeds}${
-            totalBudget > 0
+        const reportText = `📊 דוח שקיפות והשפעה — קהילת ${communityName} ב-JSeed\n👁️ צפיות: ${totals.views}\n⭐ שמירות: ${totals.saves}\n📤 שיתופים: ${totals.shares}\n🔗 כניסות לאתר: ${totals.clicks}\n🤝 השתתפויות: ${totals.joins}\n🌱 יצרו גרעין: ${totals.createdSeeds}${totalBudget > 0
                 ? `\n💰 תקציב מצטבר: ₪${totalBudget.toLocaleString()} (₪${costPerParticipant} לכל אינטראקציה)`
                 : ""
-        }`;
+            }`;
         if (navigator.share) {
-            navigator.share({ title: `דוח JSeed - ${communityName}`, text: reportText }).catch(() => {});
+            navigator.share({ title: `דוח JSeed - ${communityName}`, text: reportText }).catch(() => { });
         } else {
             navigator.clipboard.writeText(reportText);
             alert("דוח השקיפות הועתק ללוח!");
         }
     }
+
 
     return (
         <div className="space-y-6">
@@ -400,11 +402,10 @@ export function CommunityManagerInsights({
                                 return (
                                     <span
                                         key={idx}
-                                        className={`w-1.5 h-1.5 rounded-full ${
-                                            isBright
+                                        className={`w-1.5 h-1.5 rounded-full ${isBright
                                                 ? "bg-yellow-400 shadow-[0_0_8px_#fbbf24]"
                                                 : "bg-yellow-500/25"
-                                        }`}
+                                            }`}
                                     />
                                 );
                             })}
@@ -479,5 +480,19 @@ export function CommunityManagerInsights({
                 </div>
             </div>
         </div>
+    );
+}
+
+export function AdminExcelExportButton({ data }: { data: AdminExcelExportInput }) {
+    return (
+        <button
+            type="button"
+            onClick={() => exportAdminDashboardToExcel(data)}
+            className="bg-yellow-500 hover:bg-yellow-400 text-black px-3.5 py-2 rounded-xl text-xs font-extrabold transition shadow-md flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            title="ייצוא נתוני הניהול לקובץ Excel"
+        >
+            <AppIcon name="excel" size={15} />
+            <span>ייצוא לאקסל</span>
+        </button>
     );
 }

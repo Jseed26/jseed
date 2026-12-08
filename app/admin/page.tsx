@@ -4,15 +4,17 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import Link from "next/link";
 import AdminCommunitiesSection from "@/src/components/AdminCommunitiesSection";
+import AppIcon from "@/src/components/AppIcon";
 import {
     CommunityCodesCard,
     CommunityManagerInsights,
+    AdminExcelExportButton,
 } from "@/src/components/CommunityManagerExtras";
 
 export const dynamic = "force-dynamic";
 
 function getFlagEmoji(countryCode: string | null) {
-    if (!countryCode) return "🌍";
+    if (!countryCode) return "-";
     const codePoints = countryCode
         .toUpperCase()
         .split("")
@@ -26,6 +28,12 @@ const CATEGORY_META: Record<string, { label: string; subLabel: string; icon: str
     triangle: { label: "מורשת", subLabel: "פירמידה", icon: "/icons/categories/triangle/active.png", color: "#d97706" },
     circle: { label: "עסקים", subLabel: "מטבע", icon: "/icons/categories/circle/active.png", color: "#fde047" },
     chai: { label: "יוזמות", subLabel: "חי", icon: "/icons/categories/chai/active.png", color: "#b45309" },
+    chai_support: {
+        label: "תמיכה ביוזמה",
+        subLabel: "השתתפות",
+        icon: "/icons/categories/chai_support/default.png",
+        color: "#fbbf24",
+    },
 };
 
 const CATEGORY_KEYS = ["leaf", "star", "triangle", "circle", "chai"];
@@ -105,6 +113,7 @@ export default async function AdminDashboard({
         userScope?: string;
         sort?: string;
         cat?: string;
+        comm?: string;
         rangeType?: string;
         offset?: string;
         showUser?: string;
@@ -177,6 +186,7 @@ export default async function AdminDashboard({
     const userScope = resolvedSearchParams?.userScope || "period";
     const sortMode = resolvedSearchParams?.sort || "";
     const filterCat = resolvedSearchParams?.cat || "";
+    const filterComm = resolvedSearchParams?.comm || "";
     const showUserId = resolvedSearchParams?.showUser || "";
     const inspectPointId = resolvedSearchParams?.inspectPoint
         ? Number(resolvedSearchParams.inspectPoint)
@@ -206,6 +216,7 @@ export default async function AdminDashboard({
             rangeType,
             offset: String(offset),
             cat: filterCat,
+            comm: filterComm,
             sort: sortMode,
             q: searchQuery,
             userQ: userSearchQuery,
@@ -231,7 +242,7 @@ export default async function AdminDashboard({
         return `/admin${qs ? `?${qs}` : ""}${hash}`;
     };
 
-    // ================= חברי הקהילה (אם במצב מנהל קהילה) =================
+    // ================= חברי הקהילה =================
     const communityMemberRows = activeCommunity
         ? await prisma.communityMember.findMany({
               where: { communityId: activeCommunity.id },
@@ -341,6 +352,7 @@ export default async function AdminDashboard({
     const allPointsWithStats = await prisma.point.findMany({
         include: {
             user: { select: { id: true, name: true, email: true } },
+            community: { select: { id: true, name: true, name_en: true } },
             analytics: true,
             _count: { select: { viewedBy: true, savedBy: true } },
             viewedBy: {
@@ -392,7 +404,6 @@ export default async function AdminDashboard({
 
     const scopedPoints = isCommunityMode ? communityPoints : enrichedAllPoints;
 
-    // סיכומי מבט-על (כל הזמנים)
     const calcOverviewTotals = (list: typeof enrichedAllPoints) =>
         list
             .filter((p) => p.category !== "chai_support")
@@ -412,7 +423,7 @@ export default async function AdminDashboard({
 
     const overviewTotals = calcOverviewTotals(scopedPoints);
 
-    // ================= סטטיסטיקות קטגוריות (עולם + קהילה) =================
+    // ================= סטטיסטיקות קטגוריות =================
     const globalCatData = computeCategoryStats(enrichedAllPoints, startDate, endDate);
     const communityCatData = isCommunityMode
         ? computeCategoryStats(communityPoints, startDate, endDate)
@@ -462,7 +473,7 @@ export default async function AdminDashboard({
         ? buildCountries(usersInDateRangeCommunity, logsInDateRangeCommunity)
         : globalCountries;
 
-    // ================= נתוני מאקרו עולמיים (לכרטיסי הרשת העולמית + מצב העולם היהודי) =================
+    // ================= נתוני מאקרו עולמיים =================
     const allGlobalLogs = isCommunityMode
         ? await prisma.pointActionLog.findMany({
               select: { country: true, createdAt: true, pointId: true },
@@ -535,7 +546,7 @@ export default async function AdminDashboard({
         categoryTrends,
     };
 
-    // ================= גרף יומי (רק לתצוגת מנהל מערכת) =================
+    // ================= גרף יומי =================
     const dayNamesHe = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
     const chartData: { label: string; dateStr: string; count: number }[] = [];
     if (!isCommunityMode) {
@@ -609,6 +620,16 @@ export default async function AdminDashboard({
         filteredAdminPoints = filteredAdminPoints.filter((p) => p.category === filterCat);
     }
 
+    if (!isCommunityMode) {
+        if (filterComm === "NONE") {
+            filteredAdminPoints = filteredAdminPoints.filter((p) => !p.communityId);
+        } else if (filterComm) {
+            filteredAdminPoints = filteredAdminPoints.filter(
+                (p) => String(p.communityId || "") === filterComm
+            );
+        }
+    }
+
     if (searchQuery) {
         const qLower = searchQuery.toLowerCase();
         filteredAdminPoints = filteredAdminPoints.filter(
@@ -619,6 +640,8 @@ export default async function AdminDashboard({
                 (p.address && p.address.toLowerCase().includes(qLower)) ||
                 (p.user?.name && p.user.name.toLowerCase().includes(qLower)) ||
                 (p.user?.email && p.user.email.toLowerCase().includes(qLower)) ||
+                (p.community?.name && p.community.name.toLowerCase().includes(qLower)) ||
+                (p.community?.name_en && p.community.name_en.toLowerCase().includes(qLower)) ||
                 String(p.id) === qLower
         );
     }
@@ -635,7 +658,9 @@ export default async function AdminDashboard({
         filteredAdminPoints.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     }
 
-    const isFilteringPoints = Boolean(searchQuery || sortMode || filterCat);
+    const isFilteringPoints = Boolean(
+        searchQuery || sortMode || filterCat || (!isCommunityMode && filterComm)
+    );
     const displayedAdminPoints = isFilteringPoints
         ? filteredAdminPoints.slice(0, 40)
         : [...scopedPoints]
@@ -735,16 +760,79 @@ export default async function AdminDashboard({
           )
         : null;
 
-    // פונקציית עזר לתצוגת קוביית מדינות
+    // ================= נתונים לייצוא אקסל (קהילה או מערכת מלאה) =================
+    const activeCountriesForExport = isCommunityMode
+        ? [...communityCountries.top5, ...communityCountries.others]
+        : [...globalCountries.top5, ...globalCountries.others];
+
+    const activeCategoriesForExport = isCommunityMode
+        ? communityCatData.stats
+        : globalCatData.stats;
+
+    const adminExcelData = {
+        scopeTitle: isCommunityMode && activeCommunity ? activeCommunity.name : "JSeed Global",
+        dateRangeLabel: `${startDate.toLocaleDateString("he-IL")} - ${endDate.toLocaleDateString("he-IL")}`,
+        overview: {
+            usersCount: isCommunityMode ? totalAllTimeCommunityUsers : totalAllTimeUsers,
+            seedsCount: overviewTotals.seeds,
+            views: overviewTotals.views,
+            saves: overviewTotals.saves,
+            shares: overviewTotals.shares,
+            clicks: overviewTotals.clicks,
+            joins: overviewTotals.joins,
+            onlineNow: isCommunityMode ? onlineCommunity : totalOnlineGlobal,
+            visitorsInRange: isCommunityMode ? totalSessionsCommunity : totalSessionsGlobal,
+            avgSessionMins: isCommunityMode ? avgSessionMinsCommunity : avgSessionMinsGlobal,
+            interactionsInRange: isCommunityMode
+                ? communityCatData.grandTotalInteractions
+                : globalCatData.grandTotalInteractions,
+        },
+        categories: activeCategoriesForExport.map((c: any) => ({
+            label: c.meta.label,
+            pointsCount: c.pointsCount,
+            uniqueUsers: c.uniqueUsers,
+            views: c.views,
+            saves: c.saves,
+            clicks: c.clicks,
+        })),
+        countries: activeCountriesForExport.map(([country, count]) => ({ country, count })),
+        points: scopedPoints
+            .filter((p) => p.category !== "chai_support")
+            .map((p) => ({
+                id: p.id,
+                name: p.name,
+                category: p.category,
+                communityName: p.community?.name || "כללי",
+                address: p.address || "סומן במפה",
+                creatorName: p.user?.name || "ללא שם",
+                creatorEmail: p.user?.email || "-",
+                createdAt: new Date(p.createdAt).toLocaleDateString("he-IL"),
+                views: p.allTimeViews,
+                saves: p.allTimeSaves,
+                shares: p.allTimeShares,
+                clicks: p.allTimeClicks,
+                joins: p.allTimeJoins,
+                createdSeeds: p.createdSeeds,
+            })),
+        users: users.map((u) => ({
+            name: u.name || "ללא שם",
+            email: u.email || "-",
+            country: u.country || "לא ידוע",
+            platform: u.platform === "PWA" ? "אפליקציה (PWA)" : "אתר (WEB)",
+            timeSpentMins: u.timeSpentMins,
+            pointsCount: u._count.points,
+            savedPointsCount: u._count.savedPoints,
+        })),
+    };
+
+    // קוביית מדינות
     const renderCountriesBox = (
         title: string,
         data: { top5: [string, number][]; others: [string, number][] },
         accentBorder = "border-blue-500/30"
     ) => (
         <div className={`bg-gradient-to-b from-[#141418] to-[#0c0c0f] border ${accentBorder} rounded-2xl p-5 shadow-xl h-full`}>
-            <h3 className="text-base font-bold text-blue-400 mb-4 flex items-center gap-2">
-                <span>🌍</span> {title}
-            </h3>
+            <h3 className="text-base font-bold text-blue-400 mb-4">{title}</h3>
             {data.top5.length === 0 ? (
                 <p className="text-gray-400 text-sm">אין נתוני משתמשים בטווח זמן זה.</p>
             ) : (
@@ -786,7 +874,7 @@ export default async function AdminDashboard({
         </div>
     );
 
-    // פונקציית עזר לטבלת קטגוריות
+    // טבלת קטגוריות
     const renderCategoriesTable = (title: string, stats: any[], borderClass = "border-yellow-500/30") => (
         <div className={`bg-gradient-to-b from-[#141418] to-[#0c0c0f] border ${borderClass} rounded-2xl p-5 shadow-xl flex flex-col justify-between overflow-hidden h-full`}>
             <div>
@@ -798,11 +886,36 @@ export default async function AdminDashboard({
                     <thead>
                         <tr className="bg-black/60 text-gray-400 border-b border-gray-800 text-[11px]">
                             <th className="p-2.5">קטגוריה</th>
-                            <th className="p-2.5 text-center">גרעינים 🌱</th>
-                            <th className="p-2.5 text-center">משתמשים 👥</th>
-                            <th className="p-2.5 text-center">צפיות 👀</th>
-                            <th className="p-2.5 text-center">שמירות 🌟</th>
-                            <th className="p-2.5 text-center">קליקים 🔗</th>
+                            <th className="p-2.5 text-center">
+                                <span className="inline-flex items-center gap-1 justify-center">
+                                    <AppIcon name="seed" size={13} className="text-yellow-400" />
+                                    <span>גרעינים</span>
+                                </span>
+                            </th>
+                            <th className="p-2.5 text-center">
+                                <span className="inline-flex items-center gap-1 justify-center">
+                                    <AppIcon name="users" size={13} className="text-gray-300" />
+                                    <span>משתמשים</span>
+                                </span>
+                            </th>
+                            <th className="p-2.5 text-center">
+                                <span className="inline-flex items-center gap-1 justify-center">
+                                    <AppIcon name="views" size={13} className="text-gray-300" />
+                                    <span>צפיות</span>
+                                </span>
+                            </th>
+                            <th className="p-2.5 text-center">
+                                <span className="inline-flex items-center gap-1 justify-center">
+                                    <AppIcon name="saves" size={13} className="text-yellow-400" />
+                                    <span>שמירות</span>
+                                </span>
+                            </th>
+                            <th className="p-2.5 text-center">
+                                <span className="inline-flex items-center gap-1 justify-center">
+                                    <AppIcon name="website" size={13} className="text-blue-400" />
+                                    <span>קליקים</span>
+                                </span>
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
@@ -826,7 +939,7 @@ export default async function AdminDashboard({
         </div>
     );
 
-    // פונקציית עזר ל-4 כרטיסי ליבה (משמשת גם לימין וגם לשמאל)
+    // 4 כרטיסי ליבה
     const renderCoreKpiGrid = (
         opts: {
             onlineTotal: number;
@@ -857,9 +970,9 @@ export default async function AdminDashboard({
                     <span className="text-xs text-gray-400 mr-2">פעילים כעת</span>
                 </div>
                 <div className="flex justify-between text-[11px] text-gray-400 pt-2.5 border-t border-gray-800/80">
-                    <span>👤 רשומים: <strong className="text-white">{opts.onlineUsers}</strong></span>
+                    <span>רשומים: <strong className="text-white">{opts.onlineUsers}</strong></span>
                     {opts.onlineVisitors !== undefined && (
-                        <span>👀 אורחים: <strong className="text-white">{opts.onlineVisitors}</strong></span>
+                        <span>אורחים: <strong className="text-white">{opts.onlineVisitors}</strong></span>
                     )}
                 </div>
             </div>
@@ -870,8 +983,8 @@ export default async function AdminDashboard({
                     <span className="text-3xl font-black text-yellow-400">{opts.sessionsTotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-[11px] text-gray-400 pt-2.5 border-t border-gray-800/80">
-                    <span>📱 אפליקציה: <strong className="text-yellow-400">{opts.pwa}</strong></span>
-                    <span>💻 אתר: <strong className="text-white">{opts.web}</strong></span>
+                    <span>אפליקציה: <strong className="text-yellow-400">{opts.pwa}</strong></span>
+                    <span>אתר: <strong className="text-white">{opts.web}</strong></span>
                 </div>
             </div>
 
@@ -907,12 +1020,26 @@ export default async function AdminDashboard({
                     <span className="text-3xl font-black text-yellow-400">{opts.interactionsTotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-[11px] text-gray-300 pt-2.5 border-t border-gray-800/80">
-                    <span>צפיות: <strong>{opts.viewsTotal}</strong></span>
-                    <span>שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong></span>
+                    <span className="inline-flex items-center gap-1">
+                        <AppIcon name="views" size={12} className="text-gray-400" />
+                        צפיות: <strong>{opts.viewsTotal}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                        <AppIcon name="saves" size={12} className="text-yellow-400" />
+                        שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong>
+                    </span>
                 </div>
             </div>
         </div>
     );
+
+    const sortOptions = [
+        { id: "views", label: "הכי נצפים", icon: "views" as const },
+        { id: "saved", label: "הכי שמורים", icon: "saves" as const },
+        { id: "shares", label: "הכי משותפים", icon: "shares" as const },
+        { id: "clicks", label: "כניסות לאתר", icon: "website" as const },
+        { id: "recent", label: "אחרונים", icon: null },
+    ];
 
     return (
         <div className="min-h-screen bg-[#070709] text-white p-4 sm:p-8 font-sans" dir="rtl">
@@ -934,7 +1061,7 @@ export default async function AdminDashboard({
                     </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
+                <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
                     <div className="flex items-center gap-2 shrink-0">
                         <Link
                             href={buildUrl({ offset: offset + 1 })}
@@ -983,6 +1110,8 @@ export default async function AdminDashboard({
                         </Link>
                     </div>
 
+                    <AdminExcelExportButton data={adminExcelData} />
+
                     <Link
                         href="/"
                         title="חזרה למפה"
@@ -997,45 +1126,45 @@ export default async function AdminDashboard({
             </div>
 
             <div className="max-w-7xl mx-auto space-y-8">
-                {/* בורר תצוגת קהילות (למנהל מערכת או למנהל של מספר קהילות) */}
+                {/* בורר תצוגת קהילות */}
                 {(isSystemAdmin || allCommunitiesForSwitcher.length > 1) && (
                     <div className="flex flex-wrap items-center gap-2 bg-[#111115] border border-gray-800 p-2.5 rounded-2xl">
                         <span className="text-xs font-bold text-gray-400 px-2">תצוגה:</span>
                         {isSystemAdmin && (
                             <Link
-                                href={buildUrl({ communityId: null, showUser: null, q: "", userQ: "" })}
+                                href={buildUrl({ communityId: null, showUser: null, q: "", userQ: "", comm: "" })}
                                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
                                     !isCommunityMode
                                         ? "bg-yellow-500 text-black shadow"
                                         : "bg-black/50 text-gray-300 border border-gray-800 hover:border-yellow-500/40"
                                 }`}
                             >
-                                🌐 מבט מערכת מלא
+                                מבט מערכת מלא
                             </Link>
                         )}
                         {allCommunitiesForSwitcher.map((comm) => (
                             <Link
                                 key={comm.id}
-                                href={buildUrl({ communityId: comm.id, showUser: null, q: "", userQ: "" })}
+                                href={buildUrl({ communityId: comm.id, showUser: null, q: "", userQ: "", comm: "" })}
                                 className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition ${
                                     activeCommunity?.id === comm.id
                                         ? "bg-yellow-500 text-black shadow"
                                         : "bg-black/50 text-gray-300 border border-gray-800 hover:border-yellow-500/40"
                                 }`}
                             >
-                                🏘️ {comm.name}
+                                {comm.name}
                             </Link>
                         ))}
                     </div>
                 )}
 
-                {/* 🌟 רצועת מבט-על (כל הזמנים — רק של הקהילה או כל הפלטפורמה) */}
+                {/* רצועת מבט-על (כל הזמנים) */}
                 <div className="bg-gradient-to-l from-yellow-500/10 via-[#121216] to-[#121216] border border-yellow-500/30 rounded-2xl p-4 sm:p-5 shadow-lg">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                         <span className="text-xs font-extrabold text-yellow-400 tracking-wide">
                             {isCommunityMode && activeCommunity
-                                ? `🏘️ מבט-על · קהילת ${activeCommunity.name} (כל הזמנים)`
-                                : "🌐 מבט-על כללי על הפלטפורמה (כל הזמנים)"}
+                                ? `מבט-על · קהילת ${activeCommunity.name} (כל הזמנים)`
+                                : "מבט-על כללי על הפלטפורמה (כל הזמנים)"}
                         </span>
                         <span className="text-[11px] text-gray-400">
                             {isCommunityMode
@@ -1048,38 +1177,57 @@ export default async function AdminDashboard({
                             <div className="text-lg font-black text-white">
                                 {(isCommunityMode ? totalAllTimeCommunityUsers : totalAllTimeUsers).toLocaleString()}
                             </div>
-                            <div className="text-[10px] text-gray-400">
-                                {isCommunityMode ? "חברי קהילה" : "משתמשים רשומים"}
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="users" size={12} className="text-gray-400" />
+                                <span>{isCommunityMode ? "חברי קהילה" : "משתמשים רשומים"}</span>
                             </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-yellow-400">{overviewTotals.seeds.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">סה״כ גרעינים</div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="seed" size={12} className="text-yellow-400" />
+                                <span>סה״כ גרעינים</span>
+                            </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-white">{overviewTotals.views.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">👁️ צפיות</div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="views" size={12} className="text-gray-300" />
+                                <span>צפיות</span>
+                            </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-yellow-400">{overviewTotals.saves.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">⭐ שמירות</div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="saves" size={12} className="text-yellow-400" />
+                                <span>שמירות</span>
+                            </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-yellow-200">{overviewTotals.shares.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">📤 שיתופים</div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="shares" size={12} className="text-yellow-200" />
+                                <span>שיתופים</span>
+                            </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-blue-400">{overviewTotals.clicks.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">🔗 כניסות לאתר</div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="website" size={12} className="text-blue-400" />
+                                <span>כניסות לאתר</span>
+                            </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl col-span-2 sm:col-span-1">
                             <div className="text-lg font-black text-green-400">{overviewTotals.joins.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400">🤝 השתתפויות</div>
+                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
+                                <AppIcon name="participants" size={12} className="text-green-400" />
+                                <span>השתתפויות</span>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                {/* קודי גישה: קריאה בלבד למנהל קהילה | ניהול ויצירה למנהל מערכת */}
+                {/* קודי גישה */}
                 {isCommunityMode && activeCommunity ? (
                     <CommunityCodesCard
                         community={{
@@ -1097,7 +1245,7 @@ export default async function AdminDashboard({
                 )}
 
                 {/* ========================================================================
-                    במצב מנהל קהילה: חיפוש גרעינים שלו + משתמשים שלו + פיצול ימין/שמאל + 4 כרטיסים
+                    מצב מנהל קהילה
                     ======================================================================== */}
                 {isCommunityMode && activeCommunity ? (
                     <>
@@ -1106,31 +1254,26 @@ export default async function AdminDashboard({
                             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
                                 <div>
                                     <h2 className="text-xl font-bold text-yellow-400">
-                                        🔍 חיפוש ודירוג גרעינים · {activeCommunity.name}
+                                        חיפוש ודירוג גרעינים · {activeCommunity.name}
                                     </h2>
                                     <p className="text-xs text-gray-400 mt-0.5">
                                         מציג רק גרעינים המשויכים לקהילה שלך ({scopedPoints.length} בסה״כ)
                                     </p>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                    {[
-                                        { id: "views", label: "👀 הכי נצפים" },
-                                        { id: "saved", label: "🌟 הכי שמורים" },
-                                        { id: "shares", label: "📤 הכי משותפים" },
-                                        { id: "clicks", label: "🔗 כניסות לאתר" },
-                                        { id: "recent", label: "🆕 אחרונים" },
-                                    ].map((s) => (
+                                    {sortOptions.map((s) => (
                                         <Link
                                             key={s.id}
                                             href={buildUrl({ sort: s.id }, "#seed-explorer")}
                                             scroll={false}
-                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition inline-flex items-center gap-1.5 ${
                                                 sortMode === s.id
                                                     ? "bg-yellow-500 text-black border-yellow-400"
                                                     : "bg-black/60 text-gray-300 border-gray-700"
                                             }`}
                                         >
-                                            {s.label}
+                                            {s.icon && <AppIcon name={s.icon} size={13} />}
+                                            <span>{s.label}</span>
                                         </Link>
                                     ))}
                                 </div>
@@ -1202,19 +1345,21 @@ export default async function AdminDashboard({
                                                         <div className="space-y-1.5 flex-1">
                                                             <div className="flex flex-wrap items-center gap-2">
                                                                 <span className="text-xs bg-gray-800 text-gray-400 px-2 py-0.5 rounded-md font-mono">#{p.id}</span>
-                                                                <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold">
+                                                                <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1.5">
+                                                                    <img src={catMeta.icon} alt="" className="w-3.5 h-3.5 object-contain" />
                                                                     {catMeta.label}
                                                                 </span>
                                                                 <h3 className="text-lg font-bold text-white">{p.name}</h3>
                                                             </div>
                                                             {p.description && <p className="text-xs text-gray-400 line-clamp-2 max-w-2xl">{p.description}</p>}
                                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-gray-400 pt-1">
-                                                                <div>📍 {p.address || "סומן במפה"}</div>
-                                                                <div>📅 נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
-                                                                <div>👤 {p.user?.name || "ללא שם"}</div>
+                                                                <div>מיקום: {p.address || "סומן במפה"}</div>
+                                                                <div>נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
+                                                                <div>מעלה: {p.user?.name || "ללא שם"}</div>
                                                                 {p.website && (
-                                                                    <a href={p.website} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline truncate">
-                                                                        🌐 {p.website}
+                                                                    <a href={p.website} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline truncate inline-flex items-center gap-1">
+                                                                        <AppIcon name="website" size={12} />
+                                                                        <span className="truncate">{p.website}</span>
                                                                     </a>
                                                                 )}
                                                             </div>
@@ -1223,44 +1368,59 @@ export default async function AdminDashboard({
 
                                                     <div className="flex flex-col justify-between items-start xl:items-end gap-3 border-t xl:border-t-0 border-gray-800 pt-3 xl:pt-0 shrink-0">
                                                         <div className="flex flex-wrap gap-2">
-                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-white">{p.allTimeViews}</div>
-                                                                <div className="text-[10px] text-gray-400">👀 צפיות</div>
+                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="views" size={11} />
+                                                                    <span>צפיות</span>
+                                                                </div>
                                                             </div>
-                                                            <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
-                                                                <div className="text-[10px] text-yellow-500/80">⭐ שמירות</div>
+                                                                <div className="text-[10px] text-yellow-500/80 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="saves" size={11} />
+                                                                    <span>שמירות</span>
+                                                                </div>
                                                             </div>
-                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
-                                                                <div className="text-[10px] text-gray-400">📤 שיתופים</div>
+                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="shares" size={11} />
+                                                                    <span>שיתופים</span>
+                                                                </div>
                                                             </div>
-                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
-                                                                <div className="text-[10px] text-gray-400">🔗 לאתר</div>
+                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="website" size={11} />
+                                                                    <span>לאתר</span>
+                                                                </div>
                                                             </div>
                                                         </div>
 
                                                         <div className="flex flex-wrap items-center gap-2">
                                                             <Link
                                                                 href={`/my-points/analytics?pointId=${p.id}&from=admin&communityId=${activeCommunity.id}`}
-                                                                className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                             >
-                                                                📊 פירוט גרעין
+                                                                <AppIcon name="analytics" size={13} />
+                                                                <span>פירוט גרעין</span>
                                                             </Link>
                                                             <Link
                                                                 href={`/?point=${p.id}`}
-                                                                className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                             >
-                                                                🗺️ במפה
+                                                                <AppIcon name="map" size={13} />
+                                                                <span>במפה</span>
                                                             </Link>
                                                             <form action={deletePointAction}>
                                                                 <input type="hidden" name="pointId" value={p.id} />
                                                                 <button
                                                                     type="submit"
-                                                                    className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                    className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                                 >
-                                                                    🗑️ מחיקה
+                                                                    <AppIcon name="delete" size={13} />
+                                                                    <span>מחיקה</span>
                                                                 </button>
                                                             </form>
                                                         </div>
@@ -1277,8 +1437,9 @@ export default async function AdminDashboard({
                         <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
                             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
                                 <div>
-                                    <h2 className="text-xl font-bold text-yellow-400">
-                                        👥 משתמשים פעילים בקהילה ({users.length})
+                                    <h2 className="text-xl font-bold text-yellow-400 flex items-center gap-2">
+                                        <AppIcon name="users" size={18} className="text-yellow-400" />
+                                        <span>משתמשים פעילים בקהילה ({users.length})</span>
                                     </h2>
                                     <p className="text-xs text-gray-400 mt-0.5">חברי קהילת {activeCommunity.name}</p>
                                 </div>
@@ -1341,7 +1502,7 @@ export default async function AdminDashboard({
                                                         {u.email && <div className="text-gray-500 text-[11px]">{u.email}</div>}
                                                     </td>
                                                     <td className="p-4 text-center text-xl">{getFlagEmoji(u.country)}</td>
-                                                    <td className="p-4 text-xs">{u.platform === "PWA" ? "📱 אפליקציה" : "💻 אתר"}</td>
+                                                    <td className="p-4 text-xs">{u.platform === "PWA" ? "אפליקציה" : "אתר"}</td>
                                                     <td className="p-4 text-center text-gray-300 font-mono text-xs">{u.timeSpentMins} דק&apos;</td>
                                                     <td className="p-4 text-center font-bold text-white">{u._count.points}</td>
                                                     <td className="p-4 text-center">
@@ -1361,9 +1522,8 @@ export default async function AdminDashboard({
                             </div>
                         </div>
 
-                        {/* ================= פיצול ימין (הקהילה שלי) ושמאל (כל הנתונים בעולם) ================= */}
+                        {/* פיצול ימין (הקהילה שלי) ושמאל (כל הנתונים בעולם) */}
                         <div className="pt-4 border-t border-yellow-500/20 space-y-6">
-                            {/* כותרות שני הטורים */}
                             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
                                 <div className="bg-yellow-500/10 border border-yellow-500/40 rounded-2xl px-5 py-3 flex items-center justify-between">
                                     <span className="font-extrabold text-yellow-400 text-base">
@@ -1373,13 +1533,12 @@ export default async function AdminDashboard({
                                 </div>
                                 <div className="bg-blue-500/10 border border-blue-500/40 rounded-2xl px-5 py-3 flex items-center justify-between">
                                     <span className="font-extrabold text-blue-400 text-base">
-                                        🌍 כל הנתונים בעולם (Global)
+                                        כל הנתונים בעולם (Global)
                                     </span>
                                     <span className="text-xs text-blue-200/80">טווח: {labelHe}</span>
                                 </div>
                             </div>
 
-                            {/* שורה 1: 4 מדדי ליבה — ימין הקהילה | שמאל העולם */}
                             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
                                 <div>
                                     {renderCoreKpiGrid(
@@ -1418,7 +1577,6 @@ export default async function AdminDashboard({
                                 </div>
                             </div>
 
-                            {/* שורה 2: מדינות — ימין הקהילה | שמאל העולם */}
                             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
                                 {renderCountriesBox(
                                     `תפוצת משתמשים ופעילויות לפי מדינות (${activeCommunity.name})`,
@@ -1426,13 +1584,12 @@ export default async function AdminDashboard({
                                     "border-yellow-500/30"
                                 )}
                                 {renderCountriesBox(
-                                    `תפוצת משתמשים ופעילויות לפי מדינות (כל העולם)`,
+                                    "תפוצת משתמשים ופעילויות לפי מדינות (כל העולם)",
                                     globalCountries,
                                     "border-blue-500/30"
                                 )}
                             </div>
 
-                            {/* שורה 3: פופולריות לפי קטגוריות — ימין הקהילה | שמאל העולם */}
                             <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
                                 {renderCategoriesTable(
                                     `פופולריות לפי קטגוריות · ${activeCommunity.name}`,
@@ -1447,7 +1604,6 @@ export default async function AdminDashboard({
                             </div>
                         </div>
 
-                        {/* 4 הכרטיסים שעברו לדשבורד הקהילה: AI, ROI, הרשת העולמית, מצב העולם היהודי */}
                         <CommunityManagerInsights
                             communityId={activeCommunity.id}
                             communityName={activeCommunity.name}
@@ -1530,7 +1686,7 @@ export default async function AdminDashboard({
                         <div id="seed-explorer" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
                             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-6">
                                 <div>
-                                    <h2 className="text-xl font-bold text-yellow-400">🔍 חיפוש ודירוג גרעינים (נתונים מלאים לכל גרעין)</h2>
+                                    <h2 className="text-xl font-bold text-yellow-400">חיפוש ודירוג גרעינים</h2>
                                     <p className="text-xs text-gray-400 mt-0.5">
                                         {isFilteringPoints
                                             ? `מציג ${displayedAdminPoints.length} תוצאות תואמות לחיפוש`
@@ -1538,24 +1694,19 @@ export default async function AdminDashboard({
                                     </p>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                    {[
-                                        { id: "views", label: "👀 הכי נצפים" },
-                                        { id: "saved", label: "🌟 הכי שמורים" },
-                                        { id: "shares", label: "📤 הכי משותפים" },
-                                        { id: "clicks", label: "🔗 כניסות לאתר" },
-                                        { id: "recent", label: "🆕 אחרונים" },
-                                    ].map((s) => (
+                                    {sortOptions.map((s) => (
                                         <Link
                                             key={s.id}
                                             href={buildUrl({ sort: s.id }, "#seed-explorer")}
                                             scroll={false}
-                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
+                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition inline-flex items-center gap-1.5 ${
                                                 sortMode === s.id
                                                     ? "bg-yellow-500 text-black border-yellow-400"
                                                     : "bg-black/60 text-gray-300 border-gray-700"
                                             }`}
                                         >
-                                            {s.label}
+                                            {s.icon && <AppIcon name={s.icon} size={13} />}
+                                            <span>{s.label}</span>
                                         </Link>
                                     ))}
                                 </div>
@@ -1570,7 +1721,7 @@ export default async function AdminDashboard({
                                     type="text"
                                     name="q"
                                     defaultValue={searchQuery}
-                                    placeholder="חפשי גרעין לפי שם, תיאור, כתובת, שם מעלה, מייל או ID..."
+                                    placeholder="חפשי גרעין לפי שם, קהילה, תיאור, כתובת, מעלה, מייל או ID..."
                                     className="flex-1 bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
                                 />
                                 <select
@@ -1585,13 +1736,26 @@ export default async function AdminDashboard({
                                     <option value="circle">עסקים</option>
                                     <option value="chai">יוזמות</option>
                                 </select>
+                                <select
+                                    name="comm"
+                                    defaultValue={filterComm}
+                                    className="bg-black/80 border border-gray-700 p-3 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                >
+                                    <option value="">כל הקהילות</option>
+                                    <option value="NONE">ללא קהילה (כללי)</option>
+                                    {allCommunitiesForSwitcher.map((c) => (
+                                        <option key={c.id} value={String(c.id)}>
+                                            {c.name}
+                                        </option>
+                                    ))}
+                                </select>
                                 <input type="hidden" name="sort" value={sortMode} />
                                 <button type="submit" className="bg-yellow-500 text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-yellow-400 transition">
                                     חיפוש
                                 </button>
                                 {isFilteringPoints && (
                                     <Link
-                                        href={buildUrl({ q: "", cat: "", sort: "" }, "#seed-explorer")}
+                                        href={buildUrl({ q: "", cat: "", comm: "", sort: "" }, "#seed-explorer")}
                                         scroll={false}
                                         className="bg-gray-800 text-gray-300 px-5 py-3 rounded-xl hover:bg-gray-700 transition flex items-center justify-center text-sm border border-gray-700"
                                     >
@@ -1627,32 +1791,43 @@ export default async function AdminDashboard({
                                                         <div className="space-y-1.5 flex-1">
                                                             <div className="flex flex-wrap items-center gap-2">
                                                                 <span className="text-xs bg-gray-800 text-gray-400 px-2 py-0.5 rounded-md font-mono">#{p.id}</span>
-                                                                <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold">
+                                                                <span className="text-xs bg-yellow-500/10 border border-yellow-500/30 text-yellow-400 px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1.5">
+                                                                    <img src={catMeta.icon} alt="" className="w-3.5 h-3.5 object-contain" />
                                                                     {catMeta.label}
                                                                 </span>
+                                                                {p.community ? (
+                                                                    <span className="text-xs bg-blue-500/10 border border-blue-500/30 text-blue-300 px-2.5 py-0.5 rounded-full font-bold">
+                                                                        קהילה: {p.community.name}
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="text-xs bg-gray-800/80 border border-gray-700 text-gray-400 px-2.5 py-0.5 rounded-full">
+                                                                        כללי
+                                                                    </span>
+                                                                )}
                                                                 <h3 className="text-lg font-bold text-white">{p.name}</h3>
                                                             </div>
 
                                                             {p.description && <p className="text-xs text-gray-400 line-clamp-2 max-w-2xl">{p.description}</p>}
 
                                                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1 text-xs text-gray-400 pt-1">
-                                                                <div>📍 {p.address || "סומן במפה"}</div>
-                                                                <div>📅 נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
+                                                                <div>מיקום: {p.address || "סומן במפה"}</div>
+                                                                <div>נוצר ב: {new Date(p.createdAt).toLocaleDateString("he-IL")}</div>
                                                                 {p.userId ? (
                                                                     <Link
                                                                         href={buildUrl({ showUser: p.userId }, "#seed-explorer")}
                                                                         scroll={false}
                                                                         className="text-yellow-400/90 hover:text-yellow-300 underline underline-offset-4 transition flex items-center flex-wrap gap-1 font-bold"
                                                                     >
-                                                                        <span>👤 {p.user?.name || "ללא שם"}</span>
+                                                                        <span>{p.user?.name || "ללא שם"}</span>
                                                                         {p.user?.email && <span className="text-gray-400 font-normal">({p.user.email})</span>}
                                                                     </Link>
                                                                 ) : (
-                                                                    <div>👤 ללא שם (אורח)</div>
+                                                                    <div>ללא שם (אורח)</div>
                                                                 )}
                                                                 {p.website && (
-                                                                    <a href={p.website} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline truncate">
-                                                                        🌐 {p.website}
+                                                                    <a href={p.website} target="_blank" rel="noreferrer" className="text-blue-400 hover:underline truncate inline-flex items-center gap-1">
+                                                                        <AppIcon name="website" size={12} />
+                                                                        <span className="truncate">{p.website}</span>
                                                                     </a>
                                                                 )}
                                                             </div>
@@ -1661,31 +1836,49 @@ export default async function AdminDashboard({
 
                                                     <div className="flex flex-col justify-between items-start xl:items-end gap-3 border-t xl:border-t-0 border-gray-800 pt-3 xl:pt-0 shrink-0">
                                                         <div className="flex flex-wrap gap-2">
-                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-white">{p.allTimeViews}</div>
-                                                                <div className="text-[10px] text-gray-400">👀 צפיות</div>
+                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="views" size={11} />
+                                                                    <span>צפיות</span>
+                                                                </div>
                                                             </div>
-                                                            <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
-                                                                <div className="text-[10px] text-yellow-500/80">⭐ שמירות</div>
+                                                                <div className="text-[10px] text-yellow-500/80 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="saves" size={11} />
+                                                                    <span>שמירות</span>
+                                                                </div>
                                                             </div>
-                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
-                                                                <div className="text-[10px] text-gray-400">📤 שיתופים</div>
+                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="shares" size={11} />
+                                                                    <span>שיתופים</span>
+                                                                </div>
                                                             </div>
-                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                            <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
-                                                                <div className="text-[10px] text-gray-400">🔗 לאתר</div>
+                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
+                                                                    <AppIcon name="website" size={11} />
+                                                                    <span>לאתר</span>
+                                                                </div>
                                                             </div>
                                                             {p.category === "chai" && (
                                                                 <>
-                                                                    <div className="bg-green-500/10 border border-green-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                    <div className="bg-green-500/10 border border-green-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                         <div className="text-sm font-black text-green-400">{p.allTimeJoins}</div>
-                                                                        <div className="text-[10px] text-green-400/80">🤝 השתתפו</div>
+                                                                        <div className="text-[10px] text-green-400/80 flex items-center justify-center gap-1">
+                                                                            <AppIcon name="participants" size={11} />
+                                                                            <span>השתתפו</span>
+                                                                        </div>
                                                                     </div>
-                                                                    <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[54px]">
+                                                                    <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                         <div className="text-sm font-black text-yellow-300">{p.createdSeeds}</div>
-                                                                        <div className="text-[10px] text-yellow-400/80">🌱 גרעינים</div>
+                                                                        <div className="text-[10px] text-yellow-400/80 flex items-center justify-center gap-1">
+                                                                            <AppIcon name="seed" size={11} />
+                                                                            <span>גרעינים</span>
+                                                                        </div>
                                                                     </div>
                                                                 </>
                                                             )}
@@ -1694,23 +1887,26 @@ export default async function AdminDashboard({
                                                         <div className="flex flex-wrap items-center gap-2">
                                                             <Link
                                                                 href={`/my-points/analytics?pointId=${p.id}&from=admin`}
-                                                                className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                className="bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                             >
-                                                                📊 פירוט גרעין
+                                                                <AppIcon name="analytics" size={13} />
+                                                                <span>פירוט גרעין</span>
                                                             </Link>
                                                             <Link
                                                                 href={`/?point=${p.id}`}
-                                                                className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                className="bg-gray-800 hover:bg-gray-700 text-gray-200 px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                             >
-                                                                🗺️ במפה
+                                                                <AppIcon name="map" size={13} />
+                                                                <span>במפה</span>
                                                             </Link>
                                                             <form action={deletePointAction}>
                                                                 <input type="hidden" name="pointId" value={p.id} />
                                                                 <button
                                                                     type="submit"
-                                                                    className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition"
+                                                                    className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                                 >
-                                                                    🗑️ מחיקה
+                                                                    <AppIcon name="delete" size={13} />
+                                                                    <span>מחיקה</span>
                                                                 </button>
                                                             </form>
                                                         </div>
@@ -1719,8 +1915,9 @@ export default async function AdminDashboard({
 
                                                 {p.comments && p.comments.length > 0 ? (
                                                     <details className="mt-4 border-t border-gray-800/80 pt-3 group outline-none">
-                                                        <summary className="text-xs text-yellow-500 font-bold cursor-pointer hover:text-yellow-400 transition outline-none select-none flex items-center gap-1">
-                                                            💬 צפה בתגובות ({p.comments.length}){" "}
+                                                        <summary className="text-xs text-yellow-500 font-bold cursor-pointer hover:text-yellow-400 transition outline-none select-none flex items-center gap-1.5">
+                                                            <AppIcon name="comments" size={13} />
+                                                            <span>צפה בתגובות ({p.comments.length})</span>
                                                             <span className="text-[10px] opacity-70 group-open:rotate-180 transition-transform">▼</span>
                                                         </summary>
                                                         <div className="mt-3 space-y-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
@@ -1738,9 +1935,10 @@ export default async function AdminDashboard({
                                                                         <input type="hidden" name="commentId" value={c.id} />
                                                                         <button
                                                                             type="submit"
-                                                                            className="text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-900/50 p-1.5 rounded-md text-xs transition"
+                                                                            className="text-red-400 hover:text-red-300 bg-red-950/30 hover:bg-red-900/50 px-2 py-1 rounded-md text-xs transition inline-flex items-center gap-1"
                                                                         >
-                                                                            🗑️ מחיקה
+                                                                            <AppIcon name="delete" size={12} />
+                                                                            <span>מחיקה</span>
                                                                         </button>
                                                                     </form>
                                                                 </div>
@@ -1748,8 +1946,9 @@ export default async function AdminDashboard({
                                                         </div>
                                                     </details>
                                                 ) : (
-                                                    <div className="mt-4 border-t border-gray-800/50 pt-3 text-xs text-gray-600 flex items-center gap-1">
-                                                        💬 אין עדיין תגובות לגרעין זה
+                                                    <div className="mt-4 border-t border-gray-800/50 pt-3 text-xs text-gray-600 flex items-center gap-1.5">
+                                                        <AppIcon name="comments" size={13} />
+                                                        <span>אין עדיין תגובות לגרעין זה</span>
                                                     </div>
                                                 )}
                                             </div>
@@ -1763,8 +1962,13 @@ export default async function AdminDashboard({
                         <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
                             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
                                 <div>
-                                    <h2 className="text-xl font-bold text-yellow-400">
-                                        👥 {shouldFetchAllUsers ? `משתמשים במערכת (${users.length})` : `משתמשים פעילים בתקופה (${users.length})`}
+                                    <h2 className="text-xl font-bold text-yellow-400 flex items-center gap-2">
+                                        <AppIcon name="users" size={18} className="text-yellow-400" />
+                                        <span>
+                                            {shouldFetchAllUsers
+                                                ? `משתמשים במערכת (${users.length})`
+                                                : `משתמשים פעילים בתקופה (${users.length})`}
+                                        </span>
                                     </h2>
                                     <p className="text-xs text-gray-400 mt-0.5">לחצי על שם משתמש כדי לפתוח כרטיס מידע מלא עליו ועל הגרעינים שלו.</p>
                                 </div>
@@ -1796,6 +2000,7 @@ export default async function AdminDashboard({
                                 <input type="hidden" name="offset" value={offset.toString()} />
                                 {searchQuery && <input type="hidden" name="q" value={searchQuery} />}
                                 {filterCat && <input type="hidden" name="cat" value={filterCat} />}
+                                {filterComm && <input type="hidden" name="comm" value={filterComm} />}
                                 {sortMode && <input type="hidden" name="sort" value={sortMode} />}
                                 <input type="hidden" name="userScope" value="all" />
                                 <input
@@ -1866,7 +2071,7 @@ export default async function AdminDashboard({
                                                         </Link>
                                                     </td>
                                                     <td className="p-4 text-center text-xl">{getFlagEmoji(u.country)}</td>
-                                                    <td className="p-4 text-xs">{u.platform === "PWA" ? "📱 אפליקציה" : "💻 אתר"}</td>
+                                                    <td className="p-4 text-xs">{u.platform === "PWA" ? "אפליקציה" : "אתר"}</td>
                                                     <td className="p-4 text-center text-gray-300 font-mono text-xs">{u.timeSpentMins} דק&apos;</td>
                                                     <td className="p-4 text-center font-bold text-white">{u._count.points}</td>
                                                     <td className="p-4 text-center font-bold text-yellow-400">{u._count.savedPoints}</td>
@@ -1890,7 +2095,7 @@ export default async function AdminDashboard({
                 )}
             </div>
 
-            {/* ================= מודאל כרטיס משתמש (ללא שורת האייקונים מתחת לגרעינים שהעלה) ================= */}
+            {/* ================= מודאל כרטיס משתמש ================= */}
             {modalUser && modalUserTotals && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
                     <div className="bg-[#141418] border border-yellow-500/50 rounded-2xl w-full max-w-3xl max-h-[88vh] overflow-y-auto shadow-2xl relative p-6 custom-scrollbar space-y-6">
@@ -1921,9 +2126,9 @@ export default async function AdminDashboard({
                                 </div>
                                 <p className="text-sm text-gray-300">{modalUser.email}</p>
                                 <div className="flex flex-wrap gap-3 text-xs text-gray-400 pt-1">
-                                    <span>🌍 מדינה: <strong className="text-gray-200">{modalUser.country || "לא ידוע"}</strong></span>
-                                    <span>📱 פלטפורמה: <strong className="text-gray-200">{modalUser.platform === "PWA" ? "אפליקציה (PWA)" : "דפדפן (WEB)"}</strong></span>
-                                    <span>⏱️ זמן באתר: <strong className="text-yellow-400">{modalUser.timeSpentMins} דקות</strong></span>
+                                    <span>מדינה: <strong className="text-gray-200">{modalUser.country || "לא ידוע"}</strong></span>
+                                    <span>פלטפורמה: <strong className="text-gray-200">{modalUser.platform === "PWA" ? "אפליקציה (PWA)" : "דפדפן (WEB)"}</strong></span>
+                                    <span>זמן באתר: <strong className="text-yellow-400">{modalUser.timeSpentMins} דקות</strong></span>
                                 </div>
                             </div>
                         </div>
@@ -1957,10 +2162,11 @@ export default async function AdminDashboard({
                             </div>
                         </div>
 
-                        {/* רשימת הגרעינים שהעלה המשתמש — נקי ללא אייקוני נתונים למטה */}
+                        {/* רשימת הגרעינים שהעלה המשתמש */}
                         <div>
-                            <h4 className="text-base font-bold text-yellow-400 mb-3">
-                                🌱 גרעינים שהעלה ({modalUser.points.length})
+                            <h4 className="text-base font-bold text-yellow-400 mb-3 flex items-center gap-2">
+                                <AppIcon name="seed" size={16} className="text-yellow-400" />
+                                <span>גרעינים שהעלה ({modalUser.points.length})</span>
                             </h4>
 
                             {modalUser.points.length === 0 ? (
@@ -1991,15 +2197,17 @@ export default async function AdminDashboard({
                                                     href={`/my-points/analytics?pointId=${mp.id}&from=admin${
                                                         activeCommunity ? `&communityId=${activeCommunity.id}` : ""
                                                     }`}
-                                                    className="text-xs bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-2.5 py-1.5 rounded-lg font-bold transition"
+                                                    className="text-xs bg-yellow-500/15 hover:bg-yellow-500 hover:text-black border border-yellow-500/40 text-yellow-400 px-2.5 py-1.5 rounded-lg font-bold transition inline-flex items-center gap-1.5"
                                                 >
-                                                    📊 נתונים
+                                                    <AppIcon name="analytics" size={12} />
+                                                    <span>נתונים</span>
                                                 </Link>
                                                 <Link
                                                     href={`/?point=${mp.id}`}
-                                                    className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-200 px-2.5 py-1.5 rounded-lg font-bold transition"
+                                                    className="text-xs bg-gray-800 hover:bg-gray-700 text-gray-200 px-2.5 py-1.5 rounded-lg font-bold transition inline-flex items-center gap-1.5"
                                                 >
-                                                    🗺️ מפה
+                                                    <AppIcon name="map" size={12} />
+                                                    <span>מפה</span>
                                                 </Link>
                                             </div>
                                         </div>
@@ -2010,7 +2218,10 @@ export default async function AdminDashboard({
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-800">
                             <div>
-                                <h4 className="text-sm font-bold text-gray-300 mb-2">⭐ שמירות אחרונות ({modalUser.savedPoints.length})</h4>
+                                <h4 className="text-sm font-bold text-gray-300 mb-2 flex items-center gap-1.5">
+                                    <AppIcon name="saves" size={14} className="text-yellow-400" />
+                                    <span>שמירות אחרונות ({modalUser.savedPoints.length})</span>
+                                </h4>
                                 {modalUser.savedPoints.length === 0 ? (
                                     <p className="text-xs text-gray-500 bg-black/30 p-3 rounded-xl">אין גרעינים שמורים.</p>
                                 ) : (
@@ -2028,7 +2239,10 @@ export default async function AdminDashboard({
                             </div>
 
                             <div>
-                                <h4 className="text-sm font-bold text-gray-300 mb-2">💬 תגובות אחרונות ({modalUser.comments.length})</h4>
+                                <h4 className="text-sm font-bold text-gray-300 mb-2 flex items-center gap-1.5">
+                                    <AppIcon name="comments" size={14} className="text-gray-400" />
+                                    <span>תגובות אחרונות ({modalUser.comments.length})</span>
+                                </h4>
                                 {modalUser.comments.length === 0 ? (
                                     <p className="text-xs text-gray-500 bg-black/30 p-3 rounded-xl">לא כתב תגובות עדיין.</p>
                                 ) : (

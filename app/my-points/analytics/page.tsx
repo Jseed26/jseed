@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import AppIcon from "@/src/components/AppIcon";
+import { exportAnalyticsToExcel } from "@/src/lib/exportExcel";
 
 function getFlagEmoji(countryCode: string | null) {
-    if (!countryCode) return "🌍";
+    if (!countryCode) return "";
     const codePoints = countryCode
         .toUpperCase()
         .split("")
@@ -21,9 +23,9 @@ function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
     const a =
         Math.sin(dLat / 2) * Math.sin(dLat / 2) +
         Math.cos((lat1 * Math.PI) / 180) *
-            Math.cos((lat2 * Math.PI) / 180) *
-            Math.sin(dLon / 2) *
-            Math.sin(dLon / 2);
+        Math.cos((lat2 * Math.PI) / 180) *
+        Math.sin(dLon / 2) *
+        Math.sin(dLon / 2);
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -133,10 +135,10 @@ export default function UserAnalyticsDashboard() {
 
     if (userPoints.length === 0) {
         return (
-            <div className="min-h-screen bg-[#070709] text-white p-8 font-sans flex flex-col items-center justify-center" dir="rtl">
-                <div className="text-6xl mb-4">🌱</div>
-                <h1 className="text-2xl font-bold mb-2">אין נתונים להצגה</h1>
-                <p className="text-gray-400 mb-6">עדיין לא יצרת גרעינים במערכת. צור את הגרעין הראשון שלך כדי לראות נתונים!</p>
+            <div className="min-h-screen bg-[#070709] text-white p-8 font-sans flex flex-col items-center justify-center gap-4" dir="rtl">
+                <AppIcon name="seed" size={44} className="text-yellow-500" />
+                <h1 className="text-2xl font-bold">אין נתונים להצגה</h1>
+                <p className="text-gray-400">עדיין לא יצרת גרעינים במערכת. צור את הגרעין הראשון שלך כדי לראות נתונים.</p>
                 <Link href="/my-points?tab=my" className="bg-yellow-500 text-black px-6 py-2 rounded-xl font-bold">
                     חזרה לאזור שלי
                 </Link>
@@ -175,8 +177,7 @@ export default function UserAnalyticsDashboard() {
     );
 
     // גרף 30 יום + צמיחה וחוזרים
-    const chartData = [];
-    const today = new Date();
+    const chartData: { dateStr: string; views: number; interactions: number; total: number }[] = []; const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     for (let i = 29; i >= 0; i--) {
@@ -261,16 +262,16 @@ export default function UserAnalyticsDashboard() {
         totals.views === 0
             ? 0
             : Math.min(
-                  100,
-                  Math.round(
-                      saveRate * 0.3 +
-                          shareRate * 0.2 +
-                          clickRate * 0.15 +
-                          joinRate * 0.2 +
-                          createdRate * 0.15 +
-                          (totals.views > 10 ? 20 : 5)
-                  )
-              );
+                100,
+                Math.round(
+                    saveRate * 0.3 +
+                    shareRate * 0.2 +
+                    clickRate * 0.15 +
+                    joinRate * 0.2 +
+                    createdRate * 0.15 +
+                    (totals.views > 10 ? 20 : 5)
+                )
+            );
 
     const monthlySeasonal = Array.from({ length: 12 }, (_, mIdx) => ({
         monthIndex: mIdx,
@@ -383,6 +384,28 @@ export default function UserAnalyticsDashboard() {
         },
     ];
 
+    const handleExportExcel = () => {
+        exportAnalyticsToExcel({
+            title: selectedPointObj ? selectedPointObj.name : "כל הגרעינים שלי",
+            totals,
+            engagementScore,
+            chartData,
+            countries: sortedCountries,
+            points: filteredStats.map((p) => ({
+                id: p.id,
+                name: p.name,
+                category: p.category,
+                address: p.address,
+                views: p.analytics?.views || p._count.viewedBy || 0,
+                saves: p._count.savedBy || 0,
+                shares: p.analytics?.shares || 0,
+                clicks: p.analytics?.clicks || p.linkClicks || 0,
+                joins: p.analytics?.joins || 0,
+                createdSeeds: p.createdSeeds || 0,
+            })),
+        });
+    };
+
     const backHref = isFromAdmin
         ? `/admin${returnCommunityId ? `?communityId=${returnCommunityId}` : ""}#seed-explorer`
         : "/my-points?tab=my";
@@ -390,11 +413,11 @@ export default function UserAnalyticsDashboard() {
     return (
         <div className="min-h-screen bg-[#070709] text-white p-4 sm:p-8 pb-32 font-sans" dir="rtl">
             <div className="max-w-5xl mx-auto">
-                {/* כותרת עליונה — שם הגרעין מוגדל ובולט */}
+                {/* כותרת עליונה — שם הגרעין מוגדל ונקי */}
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8 border-b border-zinc-800 pb-6">
                     <div className="space-y-1.5">
-                        <div className="flex items-center gap-2 text-xs font-bold text-yellow-500/80 uppercase tracking-wider">
-                            <span>📊</span>
+                        <div className="flex items-center gap-2 text-xs font-bold text-yellow-500/80 tracking-wider">
+                            <AppIcon name="analytics" size={14} className="text-yellow-400" />
                             <span>
                                 {selectedPointObj
                                     ? `נתוני גרעין #${selectedPointObj.id} · ${categoryLabels[selectedPointObj.category] || selectedPointObj.category}`
@@ -406,12 +429,12 @@ export default function UserAnalyticsDashboard() {
                         </h1>
                         <p className="text-zinc-400 text-xs sm:text-sm">
                             {selectedPointObj?.address
-                                ? `📍 ${selectedPointObj.address}`
+                                ? selectedPointObj.address
                                 : "כל הנתונים במצטבר, בלי חשיפת פרטי משתתפים."}
                         </p>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto print:hidden">
+                    <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                         {!isFromAdmin ? (
                             <select
                                 className="bg-zinc-950 border border-zinc-700 text-white p-2.5 rounded-xl text-sm focus:outline-none focus:border-yellow-500 flex-1 sm:flex-none font-bold"
@@ -431,10 +454,11 @@ export default function UserAnalyticsDashboard() {
                             </span>
                         )}
                         <button
-                            onClick={() => window.print()}
-                            className="bg-yellow-500 hover:bg-yellow-400 text-black px-4 py-2.5 rounded-xl text-sm font-bold transition whitespace-nowrap"
+                            onClick={handleExportExcel}
+                            className="bg-yellow-500 hover:bg-yellow-400 text-black px-4 py-2.5 rounded-xl text-sm font-bold transition whitespace-nowrap flex items-center gap-2"
                         >
-                            📄 הפק דוח (PDF)
+                            <AppIcon name="excel" size={16} />
+                            <span>ייצוא לאקסל</span>
                         </button>
                         <Link
                             href={backHref}
@@ -445,30 +469,48 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* קוביות סיכום */}
+                {/* קוביות סיכום עם אייקונים אחידים */}
                 <div className="grid grid-cols-2 md:grid-cols-6 gap-3 mb-6">
                     <div className="bg-zinc-900/60 border border-zinc-800 p-4 rounded-2xl">
-                        <div className="text-zinc-400 text-xs font-bold mb-1">👁️ צפיות</div>
+                        <div className="text-zinc-400 text-xs font-bold mb-1.5 flex items-center gap-1.5">
+                            <AppIcon name="views" size={15} className="text-zinc-300" />
+                            <span>צפיות</span>
+                        </div>
                         <div className="text-2xl font-black text-white">{totals.views.toLocaleString()}</div>
                     </div>
                     <div className="bg-zinc-900/60 border border-yellow-500/20 p-4 rounded-2xl">
-                        <div className="text-zinc-400 text-xs font-bold mb-1">⭐ שמירות</div>
+                        <div className="text-zinc-400 text-xs font-bold mb-1.5 flex items-center gap-1.5">
+                            <AppIcon name="saves" size={15} className="text-yellow-400" />
+                            <span>שמירות</span>
+                        </div>
                         <div className="text-2xl font-black text-yellow-400">{totals.saves.toLocaleString()}</div>
                     </div>
                     <div className="bg-zinc-900/60 border border-zinc-800 p-4 rounded-2xl">
-                        <div className="text-zinc-400 text-xs font-bold mb-1">📤 שיתופים</div>
+                        <div className="text-zinc-400 text-xs font-bold mb-1.5 flex items-center gap-1.5">
+                            <AppIcon name="shares" size={15} className="text-yellow-200" />
+                            <span>שיתופים</span>
+                        </div>
                         <div className="text-2xl font-black text-yellow-200">{totals.shares.toLocaleString()}</div>
                     </div>
                     <div className="bg-zinc-900/60 border border-zinc-800 p-4 rounded-2xl">
-                        <div className="text-zinc-400 text-xs font-bold mb-1">🔗 כניסות לאתר</div>
+                        <div className="text-zinc-400 text-xs font-bold mb-1.5 flex items-center gap-1.5">
+                            <AppIcon name="website" size={15} className="text-yellow-300" />
+                            <span>כניסות לאתר</span>
+                        </div>
                         <div className="text-2xl font-black text-yellow-300">{totals.clicks.toLocaleString()}</div>
                     </div>
                     <div className="bg-zinc-900/60 border border-yellow-500/20 p-4 rounded-2xl">
-                        <div className="text-zinc-400 text-xs font-bold mb-1">🤝 השתתפויות</div>
+                        <div className="text-zinc-400 text-xs font-bold mb-1.5 flex items-center gap-1.5">
+                            <AppIcon name="participants" size={15} className="text-yellow-500" />
+                            <span>השתתפויות</span>
+                        </div>
                         <div className="text-2xl font-black text-yellow-500">{totals.joins.toLocaleString()}</div>
                     </div>
                     <div className="bg-zinc-900/60 border border-yellow-500/20 p-4 rounded-2xl">
-                        <div className="text-zinc-400 text-xs font-bold mb-1">🌱 יצרו גרעין</div>
+                        <div className="text-zinc-400 text-xs font-bold mb-1.5 flex items-center gap-1.5">
+                            <AppIcon name="seed" size={15} className="text-yellow-400" />
+                            <span>יצרו גרעין</span>
+                        </div>
                         <div className="text-2xl font-black text-yellow-400">{totals.createdSeeds.toLocaleString()}</div>
                     </div>
                 </div>
@@ -651,7 +693,7 @@ export default function UserAnalyticsDashboard() {
                                 {sortedCountries.map(({ country, count, percent }) => (
                                     <div key={country} className="flex items-center justify-between bg-zinc-950 border border-zinc-800 p-3 rounded-xl">
                                         <div className="flex items-center gap-2.5">
-                                            <span className="text-xl">{getFlagEmoji(country)}</span>
+                                            <span className="text-lg">{getFlagEmoji(country)}</span>
                                             <span className="text-sm font-bold text-zinc-200">{country}</span>
                                         </div>
                                         <div className="flex items-center gap-2">
@@ -823,7 +865,7 @@ export default function UserAnalyticsDashboard() {
                     </div>
                 </div>
 
-                {/* טבלת דירוג גרעינים */}
+                {/* טבלת דירוג גרעינים — כותרות נקיות */}
                 {selectedPointId === "ALL" && (
                     <div className="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-6">
                         <h2 className="text-base font-bold text-yellow-400 mb-4">הגרעינים המובילים שלך</h2>
@@ -832,10 +874,10 @@ export default function UserAnalyticsDashboard() {
                                 <thead>
                                     <tr className="bg-zinc-950 text-zinc-400 border-b border-zinc-800 text-xs">
                                         <th className="p-4">שם הגרעין</th>
-                                        <th className="p-4 text-center">צפיות 👀</th>
-                                        <th className="p-4 text-center">שמירות ⭐</th>
-                                        <th className="p-4 text-center">שיתופים 📤</th>
-                                        <th className="p-4 text-center">כניסות לאתר 🔗</th>
+                                        <th className="p-4 text-center">צפיות</th>
+                                        <th className="p-4 text-center">שמירות</th>
+                                        <th className="p-4 text-center">שיתופים</th>
+                                        <th className="p-4 text-center">כניסות לאתר</th>
                                         <th className="p-4 text-center">פעולות</th>
                                     </tr>
                                 </thead>

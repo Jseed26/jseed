@@ -6,6 +6,7 @@ import PointForm from "@/src/components/PointForm";
 import { signOut, useSession } from "next-auth/react";
 import { PointCategory } from "@/src/types/point";
 import ImageGallery from "@/src/components/ImageGallery";
+import AppIcon from "@/src/components/AppIcon";
 
 type PointComment = {
     id: number;
@@ -74,6 +75,7 @@ const t = {
     saves: { he: "שמירות", en: "Saves" },
     shares: { he: "שיתופים", en: "Shares" },
     clicks: { he: "כניסות לאתר", en: "Site Clicks" },
+    analytics: { he: "נתונים מורחבים", en: "Analytics" },
     edit: { he: "ערוך", en: "Edit" },
     delete: { he: "מחק", en: "Delete" },
     viewOnMap: { he: "צפה במפה", en: "View on Map" },
@@ -161,6 +163,7 @@ export default function MyPointsPage() {
     const handleTabChange = (newTab: "my" | "history" | "saved" | "notifications" | "settings") => {
         setTab(newTab);
         window.history.replaceState(null, "", `?tab=${newTab}`);
+        window.scrollTo(0, 0);
     };
 
     useEffect(() => {
@@ -415,7 +418,7 @@ export default function MyPointsPage() {
                                 onClick={() => router.push("/admin")}
                                 className="flex-1 min-w-max px-3.5 py-2.5 rounded-xl text-sm font-bold transition-all snap-center flex items-center justify-center gap-1.5 bg-yellow-500/15 text-yellow-400 border border-yellow-500/40 hover:bg-yellow-500/25 shadow-sm"
                             >
-                                <span>🛡️</span>
+                                <AppIcon name="admin" size={16} className="text-yellow-400" />
                                 <span>{t.adminPanel[lang]}</span>
                             </button>
                         )}
@@ -425,14 +428,14 @@ export default function MyPointsPage() {
                             {
                                 id: "saved",
                                 title: t.saved[lang],
-                                label: <img src="/icons/ui/save/active.png" alt={t.saved[lang]} className="w-4 h-4 object-contain mx-auto" />,
+                                label: <AppIcon name="saves" size={16} className={tab === "saved" ? "text-yellow-400" : "text-zinc-400"} alt={t.saved[lang]} />,
                             },
                             {
                                 id: "notifications",
                                 title: t.notifications[lang],
                                 label: (
                                     <span className="relative flex items-center justify-center">
-                                        🔔
+                                        <AppIcon name="notifications" size={16} className={tab === "notifications" ? "text-yellow-400" : "text-zinc-400"} alt={t.notifications[lang]} />
                                         {unreadCount > 0 && isLoggedIn && (
                                             <span className="absolute -top-2 -right-2.5 bg-red-500 text-white text-[9px] px-1.5 py-0.5 rounded-full leading-none">
                                                 {unreadCount}
@@ -444,7 +447,7 @@ export default function MyPointsPage() {
                             {
                                 id: "settings",
                                 title: t.settings[lang],
-                                label: <span className="flex items-center justify-center">⚙️</span>,
+                                label: <AppIcon name="settings" size={16} className={tab === "settings" ? "text-yellow-400" : "text-zinc-400"} alt={t.settings[lang]} />,
                             },
                         ].map((item) => (
                             <button
@@ -471,8 +474,11 @@ export default function MyPointsPage() {
             <div className="max-w-3xl mx-auto">
                 {!isLoggedIn && tab !== "settings" ? (
                     <div className="flex flex-col items-center justify-center mt-24 space-y-6 px-4 text-center bg-zinc-900/20 py-16 rounded-3xl border border-zinc-800/50">
-                        <div className="w-16 h-16 bg-yellow-500/10 rounded-full flex items-center justify-center mb-2 border border-yellow-500/20">
-                            <span className="text-3xl">🔒</span>
+                        <div className="w-16 h-16 bg-yellow-500/10 rounded-full flex items-center justify-center mb-2 border border-yellow-500/20 text-yellow-400">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                                <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                            </svg>
                         </div>
                         <p className="text-zinc-300 text-lg font-bold">{t.mustLogin[lang]}</p>
                         <button
@@ -489,7 +495,7 @@ export default function MyPointsPage() {
                             <div className="space-y-3">
                                 {notifications.length === 0 ? (
                                     <div className="text-center py-16 text-zinc-500 flex flex-col items-center gap-3">
-                                        <span className="text-4xl opacity-50">📭</span>
+                                        <AppIcon name="notifications" size={34} className="text-zinc-600" />
                                         <p>{t.noNotifications[lang]}</p>
                                     </div>
                                 ) : (
@@ -511,9 +517,10 @@ export default function MyPointsPage() {
                                                     {targetPointId && (
                                                         <button
                                                             onClick={() => router.push(`/?point=${targetPointId}`)}
-                                                            className="bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/40 text-yellow-400 px-3 py-1 rounded-lg text-xs font-bold transition"
+                                                            className="bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/40 text-yellow-400 px-3 py-1 rounded-lg text-xs font-bold transition inline-flex items-center gap-1.5"
                                                         >
-                                                            📍 {lang === "he" ? "צפה בגרעין" : "View Seed"}
+                                                            <AppIcon name="map" size={13} />
+                                                            <span>{lang === "he" ? "צפה בגרעין" : "View Seed"}</span>
                                                         </button>
                                                     )}
                                                     <span className="text-[11px] font-mono text-zinc-500 bg-zinc-950 px-2 py-1 rounded-md w-fit">
@@ -594,11 +601,8 @@ export default function MyPointsPage() {
                                 <div className="bg-zinc-900/40 backdrop-blur-sm border border-zinc-800 p-6 rounded-3xl shadow-xl">
                                     <div className="flex justify-between items-center">
                                         <div className="flex items-center gap-3 text-zinc-400">
-                                            <div className="bg-zinc-800 p-2 rounded-lg text-yellow-500">
-                                                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                                                    <circle cx="12" cy="10" r="3" />
-                                                </svg>
+                                            <div className="bg-zinc-800 p-2 rounded-lg text-yellow-500 flex items-center justify-center">
+                                                <AppIcon name="location" size={18} className="text-yellow-500" />
                                             </div>
                                             <div>
                                                 <h2 className="text-sm font-bold tracking-wide">{t.locationTitle[lang]}</h2>
@@ -666,13 +670,7 @@ export default function MyPointsPage() {
                                             onClick={() => setShowDeleteAccountModal(true)}
                                             className="bg-red-500/5 border border-red-900/40 text-red-400 px-6 py-3.5 rounded-2xl hover:bg-red-500/10 hover:border-red-500/50 transition-all font-bold flex justify-center items-center gap-2 text-sm shadow-md"
                                         >
-                                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                                <path d="M3 6h18" />
-                                                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-                                                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-                                                <line x1="10" y1="11" x2="10" y2="17" />
-                                                <line x1="14" y1="11" x2="14" y2="17" />
-                                            </svg>
+                                            <AppIcon name="delete" size={16} className="text-red-400" />
                                             {t.deleteAccount[lang]}
                                         </button>
                                     </div>
@@ -708,6 +706,7 @@ export default function MyPointsPage() {
                                             >
                                                 <img
                                                     src={`/icons/categories/${cat}/${savedCategory === cat ? "active" : "default"}.png`}
+                                                    alt={cat}
                                                     className="w-7 h-7 sm:w-8 sm:h-8 object-contain drop-shadow-md"
                                                 />
                                             </button>
@@ -717,7 +716,7 @@ export default function MyPointsPage() {
 
                                 {displayPoints.length === 0 ? (
                                     <div className="text-center py-16 text-zinc-500 flex flex-col items-center gap-3">
-                                        <span className="text-4xl opacity-50">🌱</span>
+                                        <AppIcon name="seed" size={36} className="text-zinc-600" />
                                         <p>{tab === "saved" && !savedCategory ? t.selectCategory[lang] : t.noSeeds[lang]}</p>
                                     </div>
                                 ) : (
@@ -740,8 +739,12 @@ export default function MyPointsPage() {
                                                         className="relative bg-zinc-900/40 backdrop-blur-md border border-yellow-500/20 p-5 rounded-2xl shadow-md flex justify-between items-center group"
                                                     >
                                                         <div className="flex items-center gap-4">
-                                                            <div className="bg-yellow-500/10 p-3 rounded-full border border-yellow-500/30">
-                                                                <span className="text-2xl">🤝</span>
+                                                            <div className="bg-yellow-500/10 p-3 rounded-full border border-yellow-500/30 flex items-center justify-center shrink-0">
+                                                                <img
+                                                                    src="/icons/categories/chai_support/default.png"
+                                                                    alt="Support"
+                                                                    className="w-7 h-7 object-contain"
+                                                                />
                                                             </div>
                                                             <div>
                                                                 <p className="text-yellow-500 text-xs font-bold mb-1">
@@ -754,16 +757,18 @@ export default function MyPointsPage() {
                                                             {tab === "my" && (
                                                                 <button
                                                                     onClick={() => setPointToDelete(p.id)}
-                                                                    className="bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 px-4 py-2 rounded-xl text-xs font-bold transition"
+                                                                    className="bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 px-4 py-2 rounded-xl text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
                                                                 >
-                                                                    {t.delete[lang]}
+                                                                    <AppIcon name="delete" size={14} />
+                                                                    <span>{t.delete[lang]}</span>
                                                                 </button>
                                                             )}
                                                             <button
                                                                 onClick={() => router.push(`/?point=${p.id}`)}
-                                                                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5"
+                                                                className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 px-4 py-2 rounded-xl text-xs font-bold transition inline-flex items-center justify-center gap-1.5"
                                                             >
-                                                                📍 {t.viewOnMap[lang]}
+                                                                <AppIcon name="map" size={14} />
+                                                                <span>{t.viewOnMap[lang]}</span>
                                                             </button>
                                                         </div>
                                                     </div>
@@ -789,23 +794,27 @@ export default function MyPointsPage() {
                                                     )}
 
                                                     <div className="mt-5 space-y-2.5 bg-zinc-950/50 p-4 rounded-2xl border border-zinc-800/50 text-sm">
-                                                        <div className="flex items-start gap-3">
-                                                            <span className="shrink-0 text-lg">🏷️</span>
-                                                            <span className="text-zinc-400 pt-0.5">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <img
+                                                                src={`/icons/categories/${p.category}/active.png`}
+                                                                alt={p.category}
+                                                                className="w-4 h-4 object-contain shrink-0"
+                                                            />
+                                                            <span className="text-zinc-400">
                                                                 <strong className="text-zinc-300 font-medium">{t.category[lang]}</strong>{" "}
                                                                 {categoryNames[p.category] || p.category}
                                                             </span>
                                                         </div>
-                                                        <div className="flex items-start gap-3">
-                                                            <span className="shrink-0 text-lg">🏠</span>
-                                                            <span className="text-zinc-400 pt-0.5">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <AppIcon name="location" size={15} className="text-zinc-500" />
+                                                            <span className="text-zinc-400">
                                                                 <strong className="text-zinc-300 font-medium">{t.address[lang]}</strong>{" "}
                                                                 {p.address || t.none[lang]}
                                                             </span>
                                                         </div>
-                                                        <div className="flex items-start gap-3">
-                                                            <span className="shrink-0 text-lg">🌐</span>
-                                                            <span className="text-zinc-400 pt-0.5">
+                                                        <div className="flex items-center gap-2.5">
+                                                            <AppIcon name="website" size={15} className="text-zinc-500" />
+                                                            <span className="text-zinc-400">
                                                                 <strong className="text-zinc-300 font-medium">{t.website[lang]}</strong>{" "}
                                                                 {p.website ? (
                                                                     <a
@@ -826,23 +835,23 @@ export default function MyPointsPage() {
                                                     {tab === "my" && (
                                                         <div className="flex flex-wrap justify-between mt-5 bg-zinc-900 p-3.5 rounded-2xl border border-zinc-800 text-xs font-medium text-zinc-400 shadow-inner gap-2">
                                                             <span className="flex items-center gap-1.5" title={lang === "he" ? "צפיות בבועה על המפה" : "Map views"}>
-                                                                <span className="text-base">👁️</span>
+                                                                <AppIcon name="views" size={15} className="text-zinc-300" />
                                                                 {Math.max(p.analytics?.views || 0, p._count?.viewedBy || 0)} {t.views[lang]}
                                                             </span>
 
                                                             <span className="flex items-center gap-1.5" title={lang === "he" ? "שמירות" : "Saves"}>
-                                                                <img src="/icons/ui/save/active.png" alt="Saves" className="w-4 h-4 object-contain opacity-80" />
+                                                                <AppIcon name="saves" size={15} className="text-yellow-400" />
                                                                 {p._count?.savedBy || 0} {t.saves[lang]}
                                                             </span>
 
-                                                            <span className="flex items-center gap-1.5" title={lang === "he" ? "שיתופים (וואטסאפ, העתקת קישור וכו')" : "Shares"}>
-                                                                <span className="text-base">📤</span>
+                                                            <span className="flex items-center gap-1.5" title={lang === "he" ? "שיתופים" : "Shares"}>
+                                                                <AppIcon name="shares" size={15} className="text-yellow-200" />
                                                                 {p.analytics?.shares || 0} {t.shares[lang]}
                                                             </span>
 
                                                             {p.website && (
                                                                 <span className="flex items-center gap-1.5" title={lang === "he" ? "כניסות לקישור האתר" : "Website clicks"}>
-                                                                    <span className="text-base">🔗</span>
+                                                                    <AppIcon name="website" size={15} className="text-blue-400" />
                                                                     {p.analytics?.clicks || p.linkClicks || 0} {t.clicks[lang]}
                                                                 </span>
                                                             )}
@@ -852,7 +861,7 @@ export default function MyPointsPage() {
                                                                     className="flex items-center gap-1.5 text-yellow-500 bg-yellow-500/10 px-2 py-0.5 rounded-lg border border-yellow-500/20"
                                                                     title={lang === "he" ? "השתתפויות ותמיכות" : "Joins and supports"}
                                                                 >
-                                                                    <span className="text-base">🤝</span>
+                                                                    <AppIcon name="participants" size={15} className="text-yellow-500" />
                                                                     {participantsCount + (p.analytics?.joins || 0)} {t.participants[lang]}
                                                                 </span>
                                                             )}
@@ -862,7 +871,7 @@ export default function MyPointsPage() {
                                                     {tab === "my" && (
                                                         <div className="flex items-center justify-between mt-3 bg-zinc-950/60 border border-zinc-800/80 px-4 py-2.5 rounded-2xl gap-2">
                                                             <span className="text-xs font-bold text-zinc-300 flex items-center gap-2">
-                                                                <span>💬</span>
+                                                                <AppIcon name="comments" size={15} className="text-zinc-400" />
                                                                 {lang === "he"
                                                                     ? `אפשר תגובות (${p.comments?.length || 0})`
                                                                     : `Allow comments (${p.comments?.length || 0})`}
@@ -901,21 +910,24 @@ export default function MyPointsPage() {
                                                                 <>
                                                                     <button
                                                                         onClick={() => router.push(`/my-points/analytics?pointId=${p.id}`)}
-                                                                        className="flex-1 sm:flex-none bg-blue-900/30 hover:bg-blue-800/50 border border-blue-500/30 text-blue-400 px-5 py-2.5 rounded-xl text-sm font-bold transition shadow-sm"
+                                                                        className="flex-1 sm:flex-none bg-blue-900/30 hover:bg-blue-800/50 border border-blue-500/30 text-blue-400 px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-sm inline-flex items-center justify-center gap-1.5"
                                                                     >
-                                                                        📊 נתונים מורחבים
+                                                                        <AppIcon name="analytics" size={15} />
+                                                                        <span>{t.analytics[lang]}</span>
                                                                     </button>
                                                                     <button
                                                                         onClick={() => setEditingPoint(p)}
-                                                                        className="flex-1 sm:flex-none bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/50 text-zinc-200 px-5 py-2.5 rounded-xl text-sm font-bold transition shadow-sm"
+                                                                        className="flex-1 sm:flex-none bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/50 text-zinc-200 px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-sm inline-flex items-center justify-center gap-1.5"
                                                                     >
-                                                                        {t.edit[lang]}
+                                                                        <AppIcon name="edit" size={14} />
+                                                                        <span>{t.edit[lang]}</span>
                                                                     </button>
                                                                     <button
                                                                         onClick={() => setPointToDelete(p.id)}
-                                                                        className="flex-1 sm:flex-none bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 px-5 py-2.5 rounded-xl text-sm font-bold transition shadow-sm"
+                                                                        className="flex-1 sm:flex-none bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 px-4 py-2.5 rounded-xl text-sm font-bold transition shadow-sm inline-flex items-center justify-center gap-1.5"
                                                                     >
-                                                                        {t.delete[lang]}
+                                                                        <AppIcon name="delete" size={14} />
+                                                                        <span>{t.delete[lang]}</span>
                                                                     </button>
                                                                 </>
                                                             )}
@@ -923,9 +935,10 @@ export default function MyPointsPage() {
 
                                                         <button
                                                             onClick={() => router.push(`/?point=${p.id}`)}
-                                                            className="w-full sm:w-auto bg-gradient-to-r from-yellow-500 to-yellow-400 text-black px-6 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition hover:shadow-[0_0_15px_rgba(251,191,36,0.3)] shadow-md"
+                                                            className="w-full sm:w-auto bg-gradient-to-r from-yellow-500 to-yellow-400 text-black px-6 py-2.5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition hover:shadow-[0_0_15px_rgba(251,191,36,0.3)] shadow-md"
                                                         >
-                                                            📍 {t.viewOnMap[lang]}
+                                                            <AppIcon name="map" size={15} />
+                                                            <span>{t.viewOnMap[lang]}</span>
                                                         </button>
                                                     </div>
                                                 </div>
@@ -944,8 +957,11 @@ export default function MyPointsPage() {
                 <div className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center z-[9999] px-4">
                     <div className="bg-zinc-950 border border-zinc-800 p-6 rounded-3xl max-w-md w-full space-y-4 shadow-2xl max-h-[80vh] flex flex-col">
                         <div className="flex justify-between items-center border-b border-zinc-800 pb-3">
-                            <h3 className="text-base font-bold text-yellow-400 truncate">
-                                💬 {commentsModalPoint.name} ({commentsModalPoint.comments?.length || 0})
+                            <h3 className="text-base font-bold text-yellow-400 truncate flex items-center gap-2">
+                                <AppIcon name="comments" size={16} className="text-yellow-400" />
+                                <span className="truncate">
+                                    {commentsModalPoint.name} ({commentsModalPoint.comments?.length || 0})
+                                </span>
                             </h3>
                             <button onClick={() => setCommentsModalPoint(null)} className="text-zinc-400 hover:text-white text-lg">
                                 ✕
@@ -981,8 +997,8 @@ export default function MyPointsPage() {
             {pointToDelete && (
                 <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center z-[9999] px-4">
                     <div className="bg-zinc-950 border border-zinc-800 p-8 rounded-3xl max-w-sm w-full text-center space-y-6 shadow-2xl animate-in zoom-in-95 duration-200">
-                        <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-2 border border-red-500/20 text-3xl">
-                            🗑️
+                        <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-2 border border-red-500/20 text-red-400">
+                            <AppIcon name="delete" size={28} className="text-red-400" />
                         </div>
                         <h3 className="text-lg font-bold text-zinc-100">{t.deleteConfirm[lang]}</h3>
                         <div className="flex gap-3">

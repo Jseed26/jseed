@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import * as maptilersdk from "@maptiler/sdk";
 import { Point } from "@/src/types/point";
+import { ICON_PATHS } from "@/src/components/AppIcon";
 
 type Props = {
   map: maptilersdk.Map | null;
@@ -46,7 +47,10 @@ function updateGroupedIconElement(
   zoom: number,
   count: number
 ) {
-  const iconUrl = `/icons/categories/${category}/${isViewed ? "viewed" : "default"}.png`;
+  const iconUrl =
+    category === "chai_support"
+      ? "/icons/categories/chai_support/default.png"
+      : `/icons/categories/${category}/${isViewed ? "viewed" : "default"}.png`;
 
   let baseSize = 16;
   if (zoom >= 15) {
@@ -150,7 +154,6 @@ export function useMapMarkers({
   const pendingUrlPointIdRef = useRef<number | null>(null);
   const lastHandledUrlPointIdRef = useRef<number | null>(null);
 
-  // נועל מיד קפיצה אוטומטית ל-GPS אם הגענו מקישור ?point=...
   if (typeof window !== "undefined") {
     const initialPoint = new URLSearchParams(window.location.search).get("point");
     if (initialPoint && !Number.isNaN(Number(initialPoint))) {
@@ -216,8 +219,8 @@ export function useMapMarkers({
     if (point.category === "chai_support") {
       container.innerHTML = `
           <div dir="${isHe ? "rtl" : "ltr"}" style="width: 100%; text-align: center; padding: 15px 5px;">
-            <div style="background: rgba(251, 191, 36, 0.1); display: inline-flex; padding: 15px; border-radius: 50%; margin-bottom: 12px; border: 1px solid rgba(251,191,36,0.3);">
-                <span style="font-size: 32px;">🤝</span>
+            <div style="background: rgba(251, 191, 36, 0.1); display: inline-flex; padding: 14px; border-radius: 50%; margin-bottom: 12px; border: 1px solid rgba(251,191,36,0.3);">
+                <img src="/icons/categories/chai_support/default.png" alt="Support" style="width: 34px; height: 34px; object-fit: contain;" />
             </div>
             <h3 style="font-size: 15px; font-weight: bold; color: #fbbf24; margin-bottom: 6px;">
                 ${isHe ? "גם אני השתתפתי ביוזמה:" : "I also participated in:"}
@@ -250,8 +253,8 @@ export function useMapMarkers({
         ? "צריך להתחבר כדי לשמור נקודות"
         : "Please log in to save seeds",
       waText: isHe
-        ? "תראו איזה Seed מצאתי ב-JSeed! 🌱"
-        : "Check out this Seed I found on JSeed! 🌱",
+        ? "תראו איזה Seed מצאתי ב-JSeed!"
+        : "Check out this Seed I found on JSeed!",
       participants: isHe ? "השתתפות" : "Join",
       creation: isHe ? "יצירה" : "Create",
       commentsTitle: isHe ? "תגובות" : "Comments",
@@ -340,6 +343,9 @@ export function useMapMarkers({
     const baseUrl = window.location.origin;
     const shareUrl = `${baseUrl}/?point=${point.id}`;
 
+    const shareFallbackSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>`;
+    const reportFallbackSvg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>`;
+
     container.innerHTML = `
       <div dir="${isHe ? "rtl" : "ltr"}" style="width: 100%; height: 100%; text-align: ${isHe ? "right" : "left"};">
         ${headerHtml}
@@ -427,13 +433,29 @@ export function useMapMarkers({
           `
               : ""
           }
-          <button class="native-share-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; font-size: 16px; padding: 0;" title="${t.shareTip}">
-            🔗
+          <button class="native-share-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; padding: 0;" title="${t.shareTip}">
+            <img src="${ICON_PATHS.shares}" alt="Share" class="share-icon-img" style="width: 18px; height: 18px; object-fit: contain;" />
           </button>
-          <button class="report-btn" style="background: none; border: none; cursor: pointer; font-size: 16px; padding: 0;" title="${t.reportTip}">🚩</button>
+          <button class="report-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; padding: 0;" title="${t.reportTip}">
+            <img src="${ICON_PATHS.report}" alt="Report" class="report-icon-img" style="width: 18px; height: 18px; object-fit: contain;" />
+          </button>
         </div>
       </div>
     `;
+
+    // Fallback נקי ל-SVG אם התמונות עדיין לא הועלו ל-public/img/icons/
+    const shareImg = container.querySelector(".share-icon-img") as HTMLImageElement | null;
+    if (shareImg) {
+      shareImg.onerror = () => {
+        shareImg.outerHTML = shareFallbackSvg;
+      };
+    }
+    const reportImg = container.querySelector(".report-icon-img") as HTMLImageElement | null;
+    if (reportImg) {
+      reportImg.onerror = () => {
+        reportImg.outerHTML = reportFallbackSvg;
+      };
+    }
 
     const toggleCommentsBtn = container.querySelector(".toggle-comments-btn") as HTMLButtonElement;
     const commentsSection = container.querySelector(".comments-section") as HTMLElement;
@@ -879,7 +901,6 @@ export function useMapMarkers({
     return container;
   }
 
-  // לוכד את ?point= מהכתובת ושומר אותו עד שהמפה והנקודות מוכנות
   useEffect(() => {
     if (typeof window === "undefined") return;
     const urlParams = new URLSearchParams(window.location.search);
@@ -1303,7 +1324,6 @@ export function useMapMarkers({
     updateVisibility();
     map.on("render", updateVisibility);
 
-    // טיסה מובטחת לגרעין מהקישור (?point=...) ופתיחת הבועה בסיום הטיסה
     const targetId = pendingUrlPointIdRef.current;
     if (targetId != null) {
       const targetPoint = points.find((p) => Number(p.id) === targetId);
@@ -1338,7 +1358,6 @@ export function useMapMarkers({
           essential: true,
         });
 
-        // גיבוי למקרה שהמפה כבר הייתה במיקום הזה ו-moveend לא הופעל
         window.setTimeout(openAfterMove, 1700);
       }
     }
