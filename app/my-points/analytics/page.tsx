@@ -23,9 +23,9 @@ function getDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number) {
     const a =
         Math.sin(dLat / 2) * Math.sin(dLat / 2) +
         Math.cos((lat1 * Math.PI) / 180) *
-        Math.cos((lat2 * Math.PI) / 180) *
-        Math.sin(dLon / 2) *
-        Math.sin(dLon / 2);
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
     return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
@@ -163,7 +163,7 @@ export default function UserAnalyticsDashboard() {
 
     const totals = filteredStats.reduce(
         (acc, p) => {
-            acc.views += p.analytics?.views || p._count.viewedBy || 0;
+            acc.views += Math.max(p.analytics?.views || 0, p._count.viewedBy || 0);
             acc.saves += p._count.savedBy;
             acc.shares += p.analytics?.shares || 0;
             acc.clicks += p.analytics?.clicks || p.linkClicks || 0;
@@ -177,7 +177,8 @@ export default function UserAnalyticsDashboard() {
     );
 
     // גרף 30 יום + צמיחה וחוזרים
-    const chartData: { dateStr: string; views: number; interactions: number; total: number }[] = []; const today = new Date();
+    const chartData: { dateStr: string; views: number; interactions: number; total: number }[] = [];
+    const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     for (let i = 29; i >= 0; i--) {
@@ -251,28 +252,45 @@ export default function UserAnalyticsDashboard() {
             percent: Math.round((count / totalCountryLogs) * 100),
         }));
 
-    // עומק מעורבות + 12 חודשים עונתיים
-    const safeViews = Math.max(totals.views, 1);
-    const saveRate = Math.min(100, Math.round((totals.saves / safeViews) * 100));
-    const shareRate = Math.min(100, Math.round((totals.shares / safeViews) * 100));
-    const clickRate = Math.min(100, Math.round((totals.clicks / safeViews) * 100));
-    const joinRate = Math.min(100, Math.round((totals.joins / safeViews) * 100));
-    const createdRate = Math.min(100, Math.round((totals.createdSeeds / safeViews) * 100));
+    // התפשטות יוזמות + עומק מעורבות אמיתי (ללא 100% מלאכותי)
+    const initiativeStats = filteredStats.filter((p) => p.category === "chai");
+    const isInitiativeScope = selectedPointObj
+        ? selectedPointObj.category === "chai"
+        : initiativeStats.length > 0;
+
+    const effectiveReach = Math.max(
+        totals.views,
+        totals.saves,
+        totals.shares,
+        totals.clicks,
+        totals.joins,
+        1
+    );
+
+    const saveRate =
+        totals.saves > 0 ? Math.min(100, Math.round((totals.saves / effectiveReach) * 100)) : 0;
+    const shareRate =
+        totals.shares > 0 ? Math.min(100, Math.round((totals.shares / effectiveReach) * 100)) : 0;
+    const clickRate =
+        totals.clicks > 0 ? Math.min(100, Math.round((totals.clicks / effectiveReach) * 100)) : 0;
+    const joinRate =
+        totals.joins > 0 ? Math.min(100, Math.round((totals.joins / effectiveReach) * 100)) : 0;
+
+    const weightedActions =
+        totals.saves * 2 +
+        totals.shares * 3 +
+        totals.clicks * 1.5 +
+        (isInitiativeScope ? totals.joins * 3 : 0);
+
     const engagementScore =
-        totals.views === 0
+        weightedActions === 0
             ? 0
             : Math.min(
-                100,
-                Math.round(
-                    saveRate * 0.3 +
-                    shareRate * 0.2 +
-                    clickRate * 0.15 +
-                    joinRate * 0.2 +
-                    createdRate * 0.15 +
-                    (totals.views > 10 ? 20 : 5)
-                )
-            );
+                  100,
+                  Math.round(100 * (1 - Math.exp(-(weightedActions / effectiveReach) * 1.2)))
+              );
 
+    // 12 חודשים עונתיים
     const monthlySeasonal = Array.from({ length: 12 }, (_, mIdx) => ({
         monthIndex: mIdx,
         label: hebrewMonths[mIdx],
@@ -284,9 +302,11 @@ export default function UserAnalyticsDashboard() {
     });
     const maxSeasonal = Math.max(...monthlySeasonal.map((m) => m.count), 1);
 
-    // התפשטות יוזמות
-    const initiativeStats = filteredStats.filter((p) => p.category === "chai");
-    const initViews = initiativeStats.reduce((s, p) => s + (p.analytics?.views || p._count.viewedBy || 0), 0);
+    // נתוני התפשטות יוזמות
+    const initViews = initiativeStats.reduce(
+        (s, p) => s + Math.max(p.analytics?.views || 0, p._count.viewedBy || 0),
+        0
+    );
     const initJoins = initiativeStats.reduce((s, p) => s + (p.analytics?.joins || 0), 0);
     const initCreated = initiativeStats.reduce((s, p) => s + (p.createdSeeds || 0), 0);
     const initConversionPct =
@@ -328,8 +348,8 @@ export default function UserAnalyticsDashboard() {
         (p) => !p.isMine && (p.category === "triangle" || p.category === "star")
     );
 
-    // השוואה אנונימית
-    const totalInteractions = totals.saves + totals.shares + totals.clicks + totals.joins + totals.createdSeeds;
+    // השוואה אנונימית (פעולות אמיתיות בלבד, ללא createdSeeds)
+    const totalInteractions = totals.saves + totals.shares + totals.clicks + totals.joins;
     const targetCategory = selectedPointObj?.category || null;
     const sameCategoryPeers = benchmarkPoints.filter(
         (p) => !p.isMine && (!targetCategory || p.category === targetCategory)
@@ -339,19 +359,25 @@ export default function UserAnalyticsDashboard() {
     const mySeedCount = Math.max(filteredStats.length, 1);
     const myAvgInteractions = totalInteractions / mySeedCount;
     const myAvgViews = totals.views / mySeedCount;
-    const myConversionRate = totals.views > 0 ? (totalInteractions / totals.views) * 100 : 0;
-    const mySaveConversionRate = totals.views > 0 ? (totals.saves / totals.views) * 100 : 0;
+    const myConversionRate =
+        totals.views > 0 ? Math.min(100, (totalInteractions / effectiveReach) * 100) : 0;
+    const mySaveConversionRate =
+        totals.views > 0 ? Math.min(100, (totals.saves / effectiveReach) * 100) : 0;
 
     const peerAvgInteractions =
         comparisonPool.reduce((s, p) => s + p.interactions, 0) / Math.max(comparisonPool.length, 1);
     const peerAvgViews =
         comparisonPool.reduce((s, p) => s + p.views, 0) / Math.max(comparisonPool.length, 1);
     const peerAvgConversion =
-        comparisonPool.reduce((s, p) => s + (p.views > 0 ? (p.interactions / p.views) * 100 : 0), 0) /
-        Math.max(comparisonPool.length, 1);
+        comparisonPool.reduce(
+            (s, p) => s + (p.views > 0 ? Math.min(100, (p.interactions / p.views) * 100) : 0),
+            0
+        ) / Math.max(comparisonPool.length, 1);
     const peerAvgSaveRate =
-        comparisonPool.reduce((s, p) => s + (p.views > 0 ? (p.saves / p.views) * 100 : 0), 0) /
-        Math.max(comparisonPool.length, 1);
+        comparisonPool.reduce(
+            (s, p) => s + (p.views > 0 ? Math.min(100, (p.saves / p.views) * 100) : 0),
+            0
+        ) / Math.max(comparisonPool.length, 1);
 
     const multiplierNum =
         peerAvgInteractions > 0 ? myAvgInteractions / peerAvgInteractions : myAvgInteractions > 0 ? 1.5 : 1;
@@ -365,7 +391,7 @@ export default function UserAnalyticsDashboard() {
 
     const benchmarkBars = [
         {
-            label: "המרה להשתתפות",
+            label: "המרה לפעולה",
             myVal: myConversionRate,
             peerVal: peerAvgConversion,
             maxScale: Math.max(myConversionRate, peerAvgConversion, 25),
@@ -396,7 +422,7 @@ export default function UserAnalyticsDashboard() {
                 name: p.name,
                 category: p.category,
                 address: p.address,
-                views: p.analytics?.views || p._count.viewedBy || 0,
+                views: Math.max(p.analytics?.views || 0, p._count.viewedBy || 0),
                 saves: p._count.savedBy || 0,
                 shares: p.analytics?.shares || 0,
                 clicks: p.analytics?.clicks || p.linkClicks || 0,
@@ -581,7 +607,7 @@ export default function UserAnalyticsDashboard() {
                         <div className="flex items-center justify-between">
                             <div>
                                 <h2 className="text-base font-bold text-yellow-400">עומק מעורבות</h2>
-                                <p className="text-xs text-zinc-400">ציון מעורבות ומחזוריות לאורך השנה</p>
+                                <p className="text-xs text-zinc-400">ציון מעורבות משוקלל לפי יחס פעולות לצפיות</p>
                             </div>
                             <div className="bg-yellow-500/10 border border-yellow-500/40 px-4 py-2 rounded-2xl text-center">
                                 <div className="text-2xl font-black text-yellow-400">{engagementScore}</div>
@@ -591,10 +617,12 @@ export default function UserAnalyticsDashboard() {
 
                         <div className="space-y-2.5 text-xs">
                             {[
-                                { label: "צפו", pct: totals.views > 0 ? 100 : 0 },
-                                { label: "שמרו", pct: saveRate },
-                                { label: "הצטרפו", pct: joinRate },
-                                { label: "יצרו גרעין", pct: createdRate },
+                                { label: "שמירות", count: totals.saves, pct: saveRate },
+                                { label: "שיתופים", count: totals.shares, pct: shareRate },
+                                { label: "כניסות לאתר", count: totals.clicks, pct: clickRate },
+                                ...(isInitiativeScope
+                                    ? [{ label: "השתתפויות", count: totals.joins, pct: joinRate }]
+                                    : []),
                             ].map((row) => (
                                 <div key={row.label} className="flex items-center gap-3">
                                     <span className="w-24 text-zinc-300 font-bold">{row.label}</span>
@@ -604,7 +632,9 @@ export default function UserAnalyticsDashboard() {
                                             style={{ width: `${row.pct}%` }}
                                         />
                                     </div>
-                                    <span className="w-10 text-left font-mono text-yellow-400 font-bold">{row.pct}%</span>
+                                    <span className="w-16 text-left font-mono text-yellow-400 font-bold">
+                                        {row.pct}% <span className="text-zinc-500 font-normal">({row.count})</span>
+                                    </span>
                                 </div>
                             ))}
                         </div>
@@ -885,14 +915,14 @@ export default function UserAnalyticsDashboard() {
                                     {pointStats
                                         .sort(
                                             (a, b) =>
-                                                (b.analytics?.views || b._count.viewedBy) -
-                                                (a.analytics?.views || a._count.viewedBy)
+                                                Math.max(b.analytics?.views || 0, b._count.viewedBy || 0) -
+                                                Math.max(a.analytics?.views || 0, a._count.viewedBy || 0)
                                         )
                                         .map((p) => (
                                             <tr key={p.id} className="border-b border-zinc-800/50 hover:bg-white/[0.02]">
                                                 <td className="p-4 font-bold text-white truncate max-w-[200px]">{p.name}</td>
                                                 <td className="p-4 text-center font-bold text-zinc-200">
-                                                    {p.analytics?.views || p._count.viewedBy || 0}
+                                                    {Math.max(p.analytics?.views || 0, p._count.viewedBy || 0)}
                                                 </td>
                                                 <td className="p-4 text-center font-bold text-yellow-400">{p._count.savedBy || 0}</td>
                                                 <td className="p-4 text-center font-bold text-yellow-200">{p.analytics?.shares || 0}</td>

@@ -293,24 +293,17 @@ export default function AdminCommunitiesSection() {
                                 </div>
                                 <div className="flex flex-col items-end gap-2 shrink-0">
                                     <div className="text-[11px] text-gray-400 flex items-center gap-2.5">
-                                        <span className="inline-flex items-center gap-1">
-                                            <AppIcon name="users" size={12} className="text-gray-400" />
-                                            {comm.membersCount}
-                                        </span>
-                                        <span className="inline-flex items-center gap-1">
-                                            <AppIcon name="seed" size={12} className="text-yellow-400" />
-                                            {comm.pointsCount}
-                                        </span>
+                                        <span>{comm.membersCount} חברים</span>
+                                        <span className="text-yellow-400">{comm.pointsCount} גרעינים</span>
                                     </div>
                                     <div className="flex items-center gap-1.5">
                                         <button
                                             type="button"
                                             onClick={() => openEditModal(comm)}
-                                            className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 px-2.5 py-1 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1"
+                                            className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 px-2.5 py-1 rounded-lg text-[11px] font-bold transition"
                                             title="ערוך קהילה"
                                         >
-                                            <AppIcon name="edit" size={12} />
-                                            <span>ערוך</span>
+                                            ערוך
                                         </button>
                                         <button
                                             type="button"
@@ -318,11 +311,10 @@ export default function AdminCommunitiesSection() {
                                                 setDeletingCommunity(comm);
                                                 setDeleteError(null);
                                             }}
-                                            className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-2.5 py-1 rounded-lg text-[11px] font-bold transition inline-flex items-center gap-1"
+                                            className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-2.5 py-1 rounded-lg text-[11px] font-bold transition"
                                             title="מחק קהילה"
                                         >
-                                            <AppIcon name="delete" size={12} />
-                                            <span>מחק</span>
+                                            מחק
                                         </button>
                                     </div>
                                 </div>

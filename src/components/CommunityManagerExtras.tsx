@@ -146,22 +146,19 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 text-xs text-gray-300">
-                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5">
-                        <AppIcon name="users" size={13} className="text-gray-400" />
+                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl">
                         <strong className="text-white">{community.membersCount}</strong> חברים
                     </span>
-                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5">
-                        <AppIcon name="seed" size={13} className="text-yellow-400" />
+                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl">
                         <strong className="text-yellow-400">{community.pointsCount}</strong> גרעינים
                     </span>
                     <button
                         type="button"
                         onClick={openEditModal}
-                        className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 px-3 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5"
+                        className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 px-3 py-1.5 rounded-xl font-bold transition"
                         title="ערוך פרטי קהילה"
                     >
-                        <AppIcon name="edit" size={13} />
-                        <span>ערוך קהילה</span>
+                        ערוך קהילה
                     </button>
                     <button
                         type="button"
@@ -169,11 +166,10 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                             setDeleteError(null);
                             setIsDeleteOpen(true);
                         }}
-                        className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5"
+                        className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-xl font-bold transition"
                         title="מחק קהילה"
                     >
-                        <AppIcon name="delete" size={13} />
-                        <span>מחק קהילה</span>
+                        מחק קהילה
                     </button>
                 </div>
             </div>
@@ -297,10 +293,6 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
             {isDeleteOpen && (
                 <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                     <div className="bg-[#141418] border border-red-800/60 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-center">
-                        <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center mx-auto">
-                            <AppIcon name="delete" size={22} className="text-red-400" />
-                        </div>
-
                         <div className="space-y-1.5">
                             <h3 className="text-lg font-extrabold text-white">
                                 למחוק את קהילת &quot;{community.name}&quot;?
@@ -397,15 +389,17 @@ export function CommunityManagerInsights({
     );
     const [isSavingBudget, setIsSavingBudget] = useState(false);
 
+    // פעולות אמיתיות בלבד (שמירות + שיתופים + כניסות לאתר + השתתפויות)
     const totalBudget = pointsState.reduce((sum, p) => sum + (p.budget || 0), 0);
-    const totalInteractions =
-        totals.saves + totals.shares + totals.clicks + totals.joins + totals.createdSeeds;
+    const totalInteractions = totals.saves + totals.shares + totals.clicks + totals.joins;
     const costPerParticipant =
         totalBudget > 0 && totalInteractions > 0 ? (totalBudget / totalInteractions).toFixed(1) : "0";
     const costPerView =
         totalBudget > 0 && totals.views > 0 ? (totalBudget / totals.views).toFixed(1) : "0";
     const impactRatioPct =
-        totals.views > 0 ? Math.min(100, Math.round((totalInteractions / totals.views) * 100)) : 0;
+        totals.views > 0
+            ? Math.min(100, Math.round((totalInteractions / totals.views) * 100))
+            : 0;
 
     async function generateInsight() {
         setIsLoadingInsight(true);
@@ -474,9 +468,9 @@ export function CommunityManagerInsights({
     }
 
     function handleShareTransparentReport() {
-        const reportText = `דוח שקיפות והשפעה — קהילת ${communityName} ב-JSeed\nצפיות: ${totals.views}\nשמירות: ${totals.saves}\nשיתופים: ${totals.shares}\nכניסות לאתר: ${totals.clicks}\nהשתתפויות: ${totals.joins}\nיצרו גרעין: ${totals.createdSeeds}${
+        const reportText = `דוח שקיפות והשפעה — קהילת ${communityName} ב-JSeed\nצפיות: ${totals.views}\nשמירות: ${totals.saves}\nשיתופים: ${totals.shares}\nכניסות לאתר: ${totals.clicks}\nהשתתפויות: ${totals.joins}\nיחס מעורבות: ${impactRatioPct}% (${totalInteractions} פעולות מתוך ${totals.views} צפיות)${
             totalBudget > 0
-                ? `\nתקציב מצטבר: ₪${totalBudget.toLocaleString()} (₪${costPerParticipant} לכל אינטראקציה)`
+                ? `\nתקציב מצטבר: ₪${totalBudget.toLocaleString()} (₪${costPerParticipant} לכל פעולה)`
                 : ""
         }`;
         if (navigator.share) {
@@ -592,7 +586,7 @@ export function CommunityManagerInsights({
                         </div>
                         <div className="bg-black/60 border border-gray-800 p-3 rounded-xl">
                             <div className="text-lg font-black text-yellow-400">₪{costPerParticipant}</div>
-                            <div className="text-[10px] text-gray-400 mt-0.5">לכל אינטראקציה</div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">לכל פעולה</div>
                         </div>
                         <div className="bg-black/60 border border-gray-800 p-3 rounded-xl">
                             <div className="text-lg font-black text-yellow-200">₪{costPerView}</div>
@@ -601,9 +595,11 @@ export function CommunityManagerInsights({
                     </div>
 
                     <div className="space-y-2 text-xs">
-                        <div className="flex items-center justify-between text-gray-400">
-                            <span>יחס השפעה (אינטראקציות מתוך צפיות)</span>
-                            <span className="font-mono text-yellow-400 font-bold">{impactRatioPct}%</span>
+                        <div className="flex items-center justify-between text-gray-400 gap-2">
+                            <span>
+                                יחס מעורבות ({totalInteractions.toLocaleString()} פעולות מתוך {totals.views.toLocaleString()} צפיות)
+                            </span>
+                            <span className="font-mono text-yellow-400 font-bold shrink-0">{impactRatioPct}%</span>
                         </div>
                         <div className="w-full bg-black/60 h-2.5 rounded-full overflow-hidden border border-gray-800">
                             <div

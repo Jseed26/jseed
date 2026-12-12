@@ -874,7 +874,7 @@ export default async function AdminDashboard({
         </div>
     );
 
-    // טבלת קטגוריות
+    // טבלת קטגוריות (כותרות טקסט נקיות)
     const renderCategoriesTable = (title: string, stats: any[], borderClass = "border-yellow-500/30") => (
         <div className={`bg-gradient-to-b from-[#141418] to-[#0c0c0f] border ${borderClass} rounded-2xl p-5 shadow-xl flex flex-col justify-between overflow-hidden h-full`}>
             <div>
@@ -886,36 +886,11 @@ export default async function AdminDashboard({
                     <thead>
                         <tr className="bg-black/60 text-gray-400 border-b border-gray-800 text-[11px]">
                             <th className="p-2.5">קטגוריה</th>
-                            <th className="p-2.5 text-center">
-                                <span className="inline-flex items-center gap-1 justify-center">
-                                    <AppIcon name="seed" size={13} className="text-yellow-400" />
-                                    <span>גרעינים</span>
-                                </span>
-                            </th>
-                            <th className="p-2.5 text-center">
-                                <span className="inline-flex items-center gap-1 justify-center">
-                                    <AppIcon name="users" size={13} className="text-gray-300" />
-                                    <span>משתמשים</span>
-                                </span>
-                            </th>
-                            <th className="p-2.5 text-center">
-                                <span className="inline-flex items-center gap-1 justify-center">
-                                    <AppIcon name="views" size={13} className="text-gray-300" />
-                                    <span>צפיות</span>
-                                </span>
-                            </th>
-                            <th className="p-2.5 text-center">
-                                <span className="inline-flex items-center gap-1 justify-center">
-                                    <AppIcon name="saves" size={13} className="text-yellow-400" />
-                                    <span>שמירות</span>
-                                </span>
-                            </th>
-                            <th className="p-2.5 text-center">
-                                <span className="inline-flex items-center gap-1 justify-center">
-                                    <AppIcon name="website" size={13} className="text-blue-400" />
-                                    <span>קליקים</span>
-                                </span>
-                            </th>
+                            <th className="p-2.5 text-center">גרעינים</th>
+                            <th className="p-2.5 text-center">משתמשים</th>
+                            <th className="p-2.5 text-center">צפיות</th>
+                            <th className="p-2.5 text-center">שמירות</th>
+                            <th className="p-2.5 text-center">קליקים</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -939,7 +914,7 @@ export default async function AdminDashboard({
         </div>
     );
 
-    // 4 כרטיסי ליבה
+    // 4 כרטיסי ליבה (טקסט ונתונים נקיים)
     const renderCoreKpiGrid = (
         opts: {
             onlineTotal: number;
@@ -1020,25 +995,19 @@ export default async function AdminDashboard({
                     <span className="text-3xl font-black text-yellow-400">{opts.interactionsTotal.toLocaleString()}</span>
                 </div>
                 <div className="flex justify-between text-[11px] text-gray-300 pt-2.5 border-t border-gray-800/80">
-                    <span className="inline-flex items-center gap-1">
-                        <AppIcon name="views" size={12} className="text-gray-400" />
-                        צפיות: <strong>{opts.viewsTotal}</strong>
-                    </span>
-                    <span className="inline-flex items-center gap-1">
-                        <AppIcon name="saves" size={12} className="text-yellow-400" />
-                        שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong>
-                    </span>
+                    <span>צפיות: <strong>{opts.viewsTotal}</strong></span>
+                    <span>שמירות: <strong className="text-yellow-400">{opts.savesTotal}</strong></span>
                 </div>
             </div>
         </div>
     );
 
     const sortOptions = [
-        { id: "views", label: "הכי נצפים", icon: "views" as const },
-        { id: "saved", label: "הכי שמורים", icon: "saves" as const },
-        { id: "shares", label: "הכי משותפים", icon: "shares" as const },
-        { id: "clicks", label: "כניסות לאתר", icon: "website" as const },
-        { id: "recent", label: "אחרונים", icon: null },
+        { id: "views", label: "הכי נצפים" },
+        { id: "saved", label: "הכי שמורים" },
+        { id: "shares", label: "הכי משותפים" },
+        { id: "clicks", label: "כניסות לאתר" },
+        { id: "recent", label: "אחרונים" },
     ];
 
     return (
@@ -1158,7 +1127,7 @@ export default async function AdminDashboard({
                     </div>
                 )}
 
-                {/* רצועת מבט-על (כל הזמנים) */}
+                {/* רצועת מבט-על (כל הזמנים) — מידע וטקסט בלבד */}
                 <div className="bg-gradient-to-l from-yellow-500/10 via-[#121216] to-[#121216] border border-yellow-500/30 rounded-2xl p-4 sm:p-5 shadow-lg">
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
                         <span className="text-xs font-extrabold text-yellow-400 tracking-wide">
@@ -1177,52 +1146,33 @@ export default async function AdminDashboard({
                             <div className="text-lg font-black text-white">
                                 {(isCommunityMode ? totalAllTimeCommunityUsers : totalAllTimeUsers).toLocaleString()}
                             </div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="users" size={12} className="text-gray-400" />
-                                <span>{isCommunityMode ? "חברי קהילה" : "משתמשים רשומים"}</span>
+                            <div className="text-[10px] text-gray-400 mt-0.5">
+                                {isCommunityMode ? "חברי קהילה" : "משתמשים רשומים"}
                             </div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-yellow-400">{overviewTotals.seeds.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="seed" size={12} className="text-yellow-400" />
-                                <span>סה״כ גרעינים</span>
-                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">סה״כ גרעינים</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-white">{overviewTotals.views.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="views" size={12} className="text-gray-300" />
-                                <span>צפיות</span>
-                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">צפיות</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-yellow-400">{overviewTotals.saves.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="saves" size={12} className="text-yellow-400" />
-                                <span>שמירות</span>
-                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">שמירות</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-yellow-200">{overviewTotals.shares.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="shares" size={12} className="text-yellow-200" />
-                                <span>שיתופים</span>
-                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">שיתופים</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl">
                             <div className="text-lg font-black text-blue-400">{overviewTotals.clicks.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="website" size={12} className="text-blue-400" />
-                                <span>כניסות לאתר</span>
-                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">כניסות לאתר</div>
                         </div>
                         <div className="bg-black/50 border border-gray-800/80 p-2.5 rounded-xl col-span-2 sm:col-span-1">
                             <div className="text-lg font-black text-green-400">{overviewTotals.joins.toLocaleString()}</div>
-                            <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1 mt-0.5">
-                                <AppIcon name="participants" size={12} className="text-green-400" />
-                                <span>השתתפויות</span>
-                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">השתתפויות</div>
                         </div>
                     </div>
                 </div>
@@ -1234,6 +1184,7 @@ export default async function AdminDashboard({
                             id: activeCommunity.id,
                             name: activeCommunity.name,
                             name_en: activeCommunity.name_en,
+                            description: activeCommunity.description,
                             isPublic: activeCommunity.isPublic,
                             membersCount: activeCommunity._count.members,
                             pointsCount: activeCommunity._count.points,
@@ -1266,14 +1217,13 @@ export default async function AdminDashboard({
                                             key={s.id}
                                             href={buildUrl({ sort: s.id }, "#seed-explorer")}
                                             scroll={false}
-                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition inline-flex items-center gap-1.5 ${
+                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
                                                 sortMode === s.id
                                                     ? "bg-yellow-500 text-black border-yellow-400"
                                                     : "bg-black/60 text-gray-300 border-gray-700"
                                             }`}
                                         >
-                                            {s.icon && <AppIcon name={s.icon} size={13} />}
-                                            <span>{s.label}</span>
+                                            {s.label}
                                         </Link>
                                     ))}
                                 </div>
@@ -1370,31 +1320,19 @@ export default async function AdminDashboard({
                                                         <div className="flex flex-wrap gap-2">
                                                             <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-white">{p.allTimeViews}</div>
-                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="views" size={11} />
-                                                                    <span>צפיות</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-gray-400">צפיות</div>
                                                             </div>
                                                             <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
-                                                                <div className="text-[10px] text-yellow-500/80 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="saves" size={11} />
-                                                                    <span>שמירות</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-yellow-500/80">שמירות</div>
                                                             </div>
                                                             <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
-                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="shares" size={11} />
-                                                                    <span>שיתופים</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-gray-400">שיתופים</div>
                                                             </div>
                                                             <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
-                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="website" size={11} />
-                                                                    <span>לאתר</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-gray-400">לאתר</div>
                                                             </div>
                                                         </div>
 
@@ -1437,9 +1375,8 @@ export default async function AdminDashboard({
                         <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
                             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
                                 <div>
-                                    <h2 className="text-xl font-bold text-yellow-400 flex items-center gap-2">
-                                        <AppIcon name="users" size={18} className="text-yellow-400" />
-                                        <span>משתמשים פעילים בקהילה ({users.length})</span>
+                                    <h2 className="text-xl font-bold text-yellow-400">
+                                        משתמשים פעילים בקהילה ({users.length})
                                     </h2>
                                     <p className="text-xs text-gray-400 mt-0.5">חברי קהילת {activeCommunity.name}</p>
                                 </div>
@@ -1699,14 +1636,13 @@ export default async function AdminDashboard({
                                             key={s.id}
                                             href={buildUrl({ sort: s.id }, "#seed-explorer")}
                                             scroll={false}
-                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition inline-flex items-center gap-1.5 ${
+                                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition ${
                                                 sortMode === s.id
                                                     ? "bg-yellow-500 text-black border-yellow-400"
                                                     : "bg-black/60 text-gray-300 border-gray-700"
                                             }`}
                                         >
-                                            {s.icon && <AppIcon name={s.icon} size={13} />}
-                                            <span>{s.label}</span>
+                                            {s.label}
                                         </Link>
                                     ))}
                                 </div>
@@ -1838,47 +1774,29 @@ export default async function AdminDashboard({
                                                         <div className="flex flex-wrap gap-2">
                                                             <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-white">{p.allTimeViews}</div>
-                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="views" size={11} />
-                                                                    <span>צפיות</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-gray-400">צפיות</div>
                                                             </div>
                                                             <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-400">{p.allTimeSaves}</div>
-                                                                <div className="text-[10px] text-yellow-500/80 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="saves" size={11} />
-                                                                    <span>שמירות</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-yellow-500/80">שמירות</div>
                                                             </div>
                                                             <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-yellow-200">{p.allTimeShares}</div>
-                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="shares" size={11} />
-                                                                    <span>שיתופים</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-gray-400">שיתופים</div>
                                                             </div>
                                                             <div className="bg-gray-900 border border-gray-800 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                 <div className="text-sm font-black text-blue-400">{p.allTimeClicks}</div>
-                                                                <div className="text-[10px] text-gray-400 flex items-center justify-center gap-1">
-                                                                    <AppIcon name="website" size={11} />
-                                                                    <span>לאתר</span>
-                                                                </div>
+                                                                <div className="text-[10px] text-gray-400">לאתר</div>
                                                             </div>
                                                             {p.category === "chai" && (
                                                                 <>
                                                                     <div className="bg-green-500/10 border border-green-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                         <div className="text-sm font-black text-green-400">{p.allTimeJoins}</div>
-                                                                        <div className="text-[10px] text-green-400/80 flex items-center justify-center gap-1">
-                                                                            <AppIcon name="participants" size={11} />
-                                                                            <span>השתתפו</span>
-                                                                        </div>
+                                                                        <div className="text-[10px] text-green-400/80">השתתפו</div>
                                                                     </div>
                                                                     <div className="bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-1.5 rounded-lg text-center min-w-[58px]">
                                                                         <div className="text-sm font-black text-yellow-300">{p.createdSeeds}</div>
-                                                                        <div className="text-[10px] text-yellow-400/80 flex items-center justify-center gap-1">
-                                                                            <AppIcon name="seed" size={11} />
-                                                                            <span>גרעינים</span>
-                                                                        </div>
+                                                                        <div className="text-[10px] text-yellow-400/80">גרעינים</div>
                                                                     </div>
                                                                 </>
                                                             )}
@@ -1962,13 +1880,10 @@ export default async function AdminDashboard({
                         <div id="users-section" className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl">
                             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-5">
                                 <div>
-                                    <h2 className="text-xl font-bold text-yellow-400 flex items-center gap-2">
-                                        <AppIcon name="users" size={18} className="text-yellow-400" />
-                                        <span>
-                                            {shouldFetchAllUsers
-                                                ? `משתמשים במערכת (${users.length})`
-                                                : `משתמשים פעילים בתקופה (${users.length})`}
-                                        </span>
+                                    <h2 className="text-xl font-bold text-yellow-400">
+                                        {shouldFetchAllUsers
+                                            ? `משתמשים במערכת (${users.length})`
+                                            : `משתמשים פעילים בתקופה (${users.length})`}
                                     </h2>
                                     <p className="text-xs text-gray-400 mt-0.5">לחצי על שם משתמש כדי לפתוח כרטיס מידע מלא עליו ועל הגרעינים שלו.</p>
                                 </div>
@@ -2164,9 +2079,8 @@ export default async function AdminDashboard({
 
                         {/* רשימת הגרעינים שהעלה המשתמש */}
                         <div>
-                            <h4 className="text-base font-bold text-yellow-400 mb-3 flex items-center gap-2">
-                                <AppIcon name="seed" size={16} className="text-yellow-400" />
-                                <span>גרעינים שהעלה ({modalUser.points.length})</span>
+                            <h4 className="text-base font-bold text-yellow-400 mb-3">
+                                גרעינים שהעלה ({modalUser.points.length})
                             </h4>
 
                             {modalUser.points.length === 0 ? (
@@ -2218,9 +2132,8 @@ export default async function AdminDashboard({
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-gray-800">
                             <div>
-                                <h4 className="text-sm font-bold text-gray-300 mb-2 flex items-center gap-1.5">
-                                    <AppIcon name="saves" size={14} className="text-yellow-400" />
-                                    <span>שמירות אחרונות ({modalUser.savedPoints.length})</span>
+                                <h4 className="text-sm font-bold text-gray-300 mb-2">
+                                    שמירות אחרונות ({modalUser.savedPoints.length})
                                 </h4>
                                 {modalUser.savedPoints.length === 0 ? (
                                     <p className="text-xs text-gray-500 bg-black/30 p-3 rounded-xl">אין גרעינים שמורים.</p>
@@ -2239,9 +2152,8 @@ export default async function AdminDashboard({
                             </div>
 
                             <div>
-                                <h4 className="text-sm font-bold text-gray-300 mb-2 flex items-center gap-1.5">
-                                    <AppIcon name="comments" size={14} className="text-gray-400" />
-                                    <span>תגובות אחרונות ({modalUser.comments.length})</span>
+                                <h4 className="text-sm font-bold text-gray-300 mb-2">
+                                    תגובות אחרונות ({modalUser.comments.length})
                                 </h4>
                                 {modalUser.comments.length === 0 ? (
                                     <p className="text-xs text-gray-500 bg-black/30 p-3 rounded-xl">לא כתב תגובות עדיין.</p>
