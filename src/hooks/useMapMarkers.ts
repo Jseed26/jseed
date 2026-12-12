@@ -47,11 +47,8 @@ function updateGroupedIconElement(
   zoom: number,
   count: number
 ) {
-  const iconUrl =
-    category === "chai_support"
-      ? "/icons/ui/participants/default.png"
-      : `/icons/categories/${category}/${isViewed ? "viewed" : "default"}.png`;
-
+ const iconUrl = `/icons/categories/${category}/${isViewed ? "viewed" : "default"}.png`;
+ 
   let baseSize = 16;
   if (zoom >= 15) {
     baseSize = 34;

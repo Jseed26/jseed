@@ -31,7 +31,7 @@ const CATEGORY_META: Record<string, { label: string; subLabel: string; icon: str
     chai_support: {
         label: "תמיכה ביוזמה",
         subLabel: "השתתפות",
-        icon: "/icons/ui/participants/default.png",
+        icon: "/icons/ui/chai_support/default.png",
         color: "#fbbf24",
     },
 };
