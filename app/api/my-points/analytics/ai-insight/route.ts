@@ -34,7 +34,7 @@ export async function POST(req: Request) {
                     },
                 });
                 if (!membership) {
-                    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+                    return NextResponse.json({ error: "אין הרשאה לקהילה זו" }, { status: 403 });
                 }
             }
 
@@ -45,7 +45,10 @@ export async function POST(req: Request) {
             scopeLabel = community ? `קהילת ${community.name}` : "הקהילה";
 
             points = await prisma.point.findMany({
-                where: { communityId: numericCommunityId },
+                where: {
+                    communityId: numericCommunityId,
+                    category: { not: "chai_support" },
+                },
                 include: {
                     _count: { select: { viewedBy: true, savedBy: true } },
                     analytics: true,
@@ -61,6 +64,7 @@ export async function POST(req: Request) {
                         ? { id: numericId }
                         : {
                               userId: currentUserId,
+                              category: { not: "chai_support" },
                               ...(numericId ? { id: numericId } : {}),
                           },
                 include: {
@@ -90,7 +94,10 @@ export async function POST(req: Request) {
             return NextResponse.json(
                 question
                     ? { answer: "עדיין אין גרעינים משויכים לקהילה הזו לצורך ניתוח." }
-                    : { insight: "עדיין אין גרעינים משויכים לקהילה הזו. לאחר שיועלו גרעינים ראשונים נוכל להפיק תובנות." }
+                    : {
+                          insight:
+                              "עדיין אין גרעינים משויכים לקהילה הזו. לאחר שיועלו גרעינים ראשונים נוכל להפיק תובנות.",
+                      }
             );
         }
 
@@ -100,16 +107,42 @@ export async function POST(req: Request) {
             take: 300,
         });
 
-        const summary = points.map((p) => ({
-            name: p.name,
-            category: p.category,
-            address: p.address,
-            views: p.analytics?.views || p._count.viewedBy || 0,
-            saves: p._count.savedBy || 0,
-            shares: p.analytics?.shares || 0,
-            clicks: p.analytics?.clicks || p.linkClicks || 0,
-            joins: p.analytics?.joins || 0,
-        }));
+        const summary = points.map((p) => {
+            const views = Math.max(p.analytics?.views || 0, p._count.viewedBy || 0);
+            const saves = p._count.savedBy || 0;
+            const shares = p.analytics?.shares || 0;
+            const clicks = p.analytics?.clicks || p.linkClicks || 0;
+            const joins = p.analytics?.joins || 0;
+            return {
+                name: p.name,
+                category: p.category,
+                address: p.address || null,
+                budget: p.budget ?? null,
+                views,
+                saves,
+                shares,
+                clicks,
+                joins,
+                interactions: saves + shares + clicks + joins,
+            };
+        });
+
+        const totals = summary.reduce(
+            (acc, item) => {
+                acc.views += item.views;
+                acc.saves += item.saves;
+                acc.shares += item.shares;
+                acc.clicks += item.clicks;
+                acc.joins += item.joins;
+                acc.interactions += item.interactions;
+                acc.budget += item.budget || 0;
+                return acc;
+            },
+            { views: 0, saves: 0, shares: 0, clicks: 0, joins: 0, interactions: 0, budget: 0 }
+        );
+
+        const engagementRatePct =
+            totals.views > 0 ? Math.min(100, Math.round((totals.interactions / totals.views) * 100)) : 0;
 
         const countryMap: Record<string, number> = {};
         logs.forEach((l) => {
@@ -119,20 +152,26 @@ export async function POST(req: Request) {
 
         const apiKey = process.env.GEMINI_API_KEY;
         if (!apiKey) {
-            return NextResponse.json({ error: "Missing GEMINI_API_KEY" }, { status: 500 });
+            return NextResponse.json({ error: "חסר מפתח GEMINI_API_KEY בשרת" }, { status: 500 });
         }
 
+        const contextPayload = JSON.stringify({
+            scope: scopeLabel,
+            seedsCount: summary.length,
+            totals: { ...totals, engagementRatePct },
+            countries: countryMap,
+            seeds: summary,
+        });
+
         const prompt = question
-            ? `אתה אנליסט נתונים חכם של פלטפורמת JSeed. ענה בעברית קצרה, ברורה ומעשית (עד 3 משפטים) על שאלת מנהל ${scopeLabel} בהתבסס על הנתונים בלבד.
-נתוני הגרעינים: ${JSON.stringify(summary)}
-התפלגות מדינות: ${JSON.stringify(countryMap)}
+            ? `אתה אנליסט נתונים של פלטפורמת JSeed. ענה בעברית קצרה, מדויקת ומעשית (2-4 משפטים, בלי כוכביות Markdown) על שאלת מנהל ${scopeLabel} בהתבסס רק על הנתונים שלהלן. ציין שמות גרעינים ומספרים אמיתיים מהנתונים.
+נתונים: ${contextPayload}
 שאלת המנהל: "${question}"`
-            : `אתה אנליסט נתונים חכם של פלטפורמת JSeed. כתוב סיכום שבועי קצר וממוקד בעברית (2-3 משפטים) עבור ${scopeLabel} עם תובנה אחת והמלצה מעשית לשיפור החשיפה או ההשתתפות.
-נתוני הגרעינים: ${JSON.stringify(summary)}
-התפלגות מדינות: ${JSON.stringify(countryMap)}`;
+            : `אתה אנליסט נתונים של פלטפורמת JSeed. כתוב סיכום שבועי קצר וממוקד בעברית (2-3 משפטים, בלי כוכביות Markdown) עבור ${scopeLabel}: ציין את הגרעין או הקטגוריה הבולטים לפי המספרים, ותן המלצה מעשית אחת להגדלת החשיפה או המעורבות.
+נתונים: ${contextPayload}`;
 
         const aiRes = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
+            `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${apiKey}`,
             {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -142,23 +181,39 @@ export async function POST(req: Request) {
             }
         );
 
-        const aiData = await aiRes.json();
-        const text =
-            aiData.candidates?.[0]?.content?.parts?.[0]?.text?.trim() ||
-            "לא הצלחנו להפיק תובנה כרגע, נסי שוב בעוד רגע.";
+        const aiData = await aiRes.json().catch(() => ({}));
+
+        if (!aiRes.ok) {
+            console.error("Gemini API error:", aiRes.status, aiData);
+            const msg =
+                aiRes.status === 429
+                    ? "חריגה זמנית ממכסת ה-AI. נסי שוב בעוד דקה."
+                    : "שירות ה-AI לא זמין כרגע. נסי שוב בעוד רגע.";
+            return NextResponse.json({ error: msg }, { status: 502 });
+        }
+
+        const rawText = aiData.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+        if (!rawText) {
+            return NextResponse.json(
+                { error: "לא התקבלה תשובה מה-AI, נסי שוב בעוד רגע." },
+                { status: 502 }
+            );
+        }
+
+        const cleanText = rawText.replace(/\*\*/g, "").trim();
 
         if (!numericCommunityId && pointId && pointId !== "ALL" && !question) {
             const numericId = Number(pointId);
             await prisma.pointAnalytics.upsert({
                 where: { pointId: numericId },
-                update: { aiInsight: text, aiInsightAt: new Date() },
-                create: { pointId: numericId, aiInsight: text, aiInsightAt: new Date() },
+                update: { aiInsight: cleanText, aiInsightAt: new Date() },
+                create: { pointId: numericId, aiInsight: cleanText, aiInsightAt: new Date() },
             });
         }
 
-        return NextResponse.json(question ? { answer: text } : { insight: text });
+        return NextResponse.json(question ? { answer: cleanText } : { insight: cleanText });
     } catch (error) {
         console.error("AI Insight Error:", error);
-        return NextResponse.json({ error: "Failed to generate insight" }, { status: 500 });
+        return NextResponse.json({ error: "שגיאה פנימית בהפקת התובנה" }, { status: 500 });
     }
 }

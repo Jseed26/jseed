@@ -39,11 +39,25 @@ const CATEGORY_LABELS: Record<string, string> = {
     chai: "יוזמות",
 };
 
+const QUICK_AI_QUESTIONS = [
+    "מה הגרעין הכי מוצלח אצלנו?",
+    "איך להגדיל מעורבות השבוע?",
+    "איזו קטגוריה כדאי לחזק?",
+];
+
+// היטל מפה מדויק: lon [-180..180] -> [0..1000], lat [80..-60] -> [0..480]
+function projectToMap(lat: number, lng: number) {
+    const clampedLat = Math.max(-58, Math.min(78, lat));
+    const clampedLng = Math.max(-180, Math.min(180, lng));
+    const x = ((clampedLng + 180) / 360) * 1000;
+    const y = ((80 - clampedLat) / 140) * 480;
+    return { x, y };
+}
+
 export function CommunityCodesCard({ community }: CommunityCardProps) {
     const router = useRouter();
     const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-    // Edit Modal State
     const [isEditOpen, setIsEditOpen] = useState(false);
     const [editName, setEditName] = useState(community.name);
     const [editNameEn, setEditNameEn] = useState(community.name_en || "");
@@ -52,7 +66,6 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
     const [isSavingEdit, setIsSavingEdit] = useState(false);
     const [editError, setEditError] = useState<string | null>(null);
 
-    // Delete Confirmation Modal State
     const [isDeleteOpen, setIsDeleteOpen] = useState(false);
     const [isDeleting, setIsDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -208,7 +221,6 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                 <p className="text-xs text-gray-500">לא מוגדרים קודי גישה פעילים לקהילה זו.</p>
             )}
 
-            {/* מודאל עריכת קהילה */}
             {isEditOpen && (
                 <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                     <div className="bg-[#141418] border border-yellow-500/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
@@ -289,7 +301,6 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                 </div>
             )}
 
-            {/* מודאל אישור מחיקת קהילה */}
             {isDeleteOpen && (
                 <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
                     <div className="bg-[#141418] border border-red-800/60 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-center">
@@ -339,15 +350,30 @@ type CommunityPointBudgetItem = {
     budget: number | null;
 };
 
+export type MapHotspot = {
+    id: string;
+    label: string;
+    lat: number;
+    lng: number;
+    count: number;
+    percent: number;
+    communityCount: number;
+};
+
 type GlobalStatsProps = {
     year: number;
     totalParticipants: number;
     countriesCount: number;
     totalSeeds: number;
+    seedsThisYear?: number;
     totalInitiatives: number;
     leadingCategory: string;
     annualGrowthPct: number;
+    growthLabel?: string;
     categoryTrends: { category: string; total: number; isTrendingUp: boolean }[];
+    mapHotspots?: MapHotspot[];
+    mapHotspotsByCategory?: Record<string, MapHotspot[]>;
+    categorySeedCounts?: Record<string, number>;
 };
 
 type InsightsProps = {
@@ -374,9 +400,11 @@ export function CommunityManagerInsights({
 }: InsightsProps) {
     // AI State
     const [aiInsight, setAiInsight] = useState("");
+    const [aiError, setAiError] = useState<string | null>(null);
     const [isLoadingInsight, setIsLoadingInsight] = useState(false);
     const [aiQuestion, setAiQuestion] = useState("");
     const [aiAnswer, setAiAnswer] = useState("");
+    const [askError, setAskError] = useState<string | null>(null);
     const [isAskingAi, setIsAskingAi] = useState(false);
 
     // Budget / ROI State
@@ -388,6 +416,22 @@ export function CommunityManagerInsights({
         communityPoints[0]?.budget != null ? String(communityPoints[0].budget) : ""
     );
     const [isSavingBudget, setIsSavingBudget] = useState(false);
+
+    // World Map Category Filter & Hotspot Selection
+    const [selectedMapCategory, setSelectedMapCategory] = useState<string | null>(null);
+    const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
+
+    const hotspots = selectedMapCategory
+        ? globalStats.mapHotspotsByCategory?.[selectedMapCategory] || []
+        : globalStats.mapHotspots || [];
+
+    const activeHotspot = hotspots.find((h) => h.id === activeHotspotId) || hotspots[0] || null;
+    const maxHotspotCount = Math.max(...hotspots.map((h) => h.count), 1);
+
+    const displayedSeedsTotal = selectedMapCategory
+        ? globalStats.categorySeedCounts?.[selectedMapCategory] ??
+          hotspots.reduce((sum, h) => sum + h.count, 0)
+        : globalStats.totalSeeds;
 
     // פעולות אמיתיות בלבד (שמירות + שיתופים + כניסות לאתר + השתתפויות)
     const totalBudget = pointsState.reduce((sum, p) => sum + (p.budget || 0), 0);
@@ -403,38 +447,59 @@ export function CommunityManagerInsights({
 
     async function generateInsight() {
         setIsLoadingInsight(true);
+        setAiError(null);
         try {
             const res = await fetch("/api/my-points/analytics/ai-insight", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ communityId, forceRefresh: true }),
             });
-            const data = await res.json();
-            if (data.insight) setAiInsight(data.insight);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setAiError(data.error || `שגיאה בהפקת התובנה (${res.status})`);
+            } else if (data.insight) {
+                setAiInsight(data.insight);
+            } else {
+                setAiError("לא התקבלה תובנה מהשרת. נסי שוב.");
+            }
         } catch (e) {
             console.error(e);
+            setAiError("שגיאת תקשורת מול שירות ה-AI.");
         } finally {
             setIsLoadingInsight(false);
         }
     }
 
-    async function handleAskAi(e: React.FormEvent) {
-        e.preventDefault();
-        if (!aiQuestion.trim() || isAskingAi) return;
+    async function submitAiQuestion(questionText: string) {
+        const cleanQ = questionText.trim();
+        if (!cleanQ || isAskingAi) return;
         setIsAskingAi(true);
+        setAskError(null);
         try {
             const res = await fetch("/api/my-points/analytics/ai-insight", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ communityId, question: aiQuestion }),
+                body: JSON.stringify({ communityId, question: cleanQ }),
             });
-            const data = await res.json();
-            if (data.answer) setAiAnswer(data.answer);
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setAskError(data.error || `שגיאה בקבלת תשובה (${res.status})`);
+            } else if (data.answer) {
+                setAiAnswer(data.answer);
+            } else {
+                setAskError("לא התקבלה תשובה מהשרת. נסי שוב.");
+            }
         } catch (e) {
             console.error(e);
+            setAskError("שגיאת תקשורת מול שירות ה-AI.");
         } finally {
             setIsAskingAi(false);
         }
+    }
+
+    async function handleAskAi(e: React.FormEvent) {
+        e.preventDefault();
+        await submitAiQuestion(aiQuestion);
     }
 
     function handleSelectBudgetPoint(nextId: string) {
@@ -481,6 +546,11 @@ export function CommunityManagerInsights({
         }
     }
 
+    function handleToggleMapCategory(category: string | null) {
+        setSelectedMapCategory((prev) => (category !== null && prev === category ? null : category));
+        setActiveHotspotId(null);
+    }
+
     return (
         <div className="space-y-6">
             {/* שורה 1: תובנות חכמות (AI) + עלות מול השפעה (ROI) */}
@@ -489,15 +559,15 @@ export function CommunityManagerInsights({
                     <div className="flex items-start justify-between gap-2">
                         <div>
                             <h2 className="text-base font-bold text-yellow-400">תובנות חכמות</h2>
-                            <p className="text-xs text-gray-400">סיכום שבועי לקהילת {communityName} · שאלה חופשית</p>
+                            <p className="text-xs text-gray-400">ניתוח נתונים לקהילת {communityName} · שאלה חופשית</p>
                         </div>
                         <button
                             type="button"
                             onClick={generateInsight}
                             disabled={isLoadingInsight}
-                            className="bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-xl text-xs font-bold transition disabled:opacity-50"
+                            className="bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-xl text-xs font-bold transition disabled:opacity-50 shrink-0"
                         >
-                            {isLoadingInsight ? "מנתח..." : "הפק תובנה"}
+                            {isLoadingInsight ? "בהמתנה..." : aiInsight ? "רענן תובנה" : "הפק תובנה"}
                         </button>
                     </div>
 
@@ -505,10 +575,41 @@ export function CommunityManagerInsights({
                         <span className="bg-yellow-500 text-black font-black text-[10px] px-1.5 py-0.5 rounded shrink-0 mt-0.5">
                             AI
                         </span>
-                        <p>
-                            {aiInsight ||
-                                "לחצי על 'הפק תובנה' כדי שה-AI ינתח את כלל הגרעינים והמגמות בקהילה וימליץ על הצעד הבא."}
-                        </p>
+                        {isLoadingInsight ? (
+                            <div className="flex items-center gap-2.5 text-yellow-300 font-medium">
+                                <span className="w-3.5 h-3.5 border-2 border-yellow-500/30 border-t-yellow-400 rounded-full animate-spin shrink-0" />
+                                <span>הבקשה בהמתנה — מנתח את נתוני הקהילה, עוד רגע תהיה תשובה...</span>
+                            </div>
+                        ) : (
+                            <p className="whitespace-pre-line">
+                                {aiInsight ||
+                                    "לחצי על 'הפק תובנה' כדי שה-AI ינתח את כלל הגרעינים והמגמות בקהילה וימליץ על הצעד הבא."}
+                            </p>
+                        )}
+                    </div>
+
+                    {aiError && (
+                        <div className="bg-red-950/40 border border-red-800/60 text-red-300 px-3 py-2 rounded-xl text-xs">
+                            {aiError}
+                        </div>
+                    )}
+
+                    {/* שאלות מהירות בלחיצה */}
+                    <div className="flex flex-wrap gap-1.5">
+                        {QUICK_AI_QUESTIONS.map((q) => (
+                            <button
+                                key={q}
+                                type="button"
+                                disabled={isAskingAi}
+                                onClick={() => {
+                                    setAiQuestion(q);
+                                    submitAiQuestion(q);
+                                }}
+                                className="text-[11px] bg-black/50 hover:bg-yellow-500/15 border border-gray-800 hover:border-yellow-500/40 text-gray-300 hover:text-yellow-300 px-2.5 py-1 rounded-lg transition disabled:opacity-50"
+                            >
+                                {q}
+                            </button>
+                        ))}
                     </div>
 
                     <form onSubmit={handleAskAi} className="space-y-2.5">
@@ -525,17 +626,30 @@ export function CommunityManagerInsights({
                                 disabled={isAskingAi || !aiQuestion.trim()}
                                 className="bg-gray-800 hover:bg-yellow-500 hover:text-black text-yellow-400 px-4 py-2 rounded-xl text-xs font-bold transition disabled:opacity-50"
                             >
-                                {isAskingAi ? "..." : "שאל"}
+                                {isAskingAi ? "בהמתנה..." : "שאל"}
                             </button>
                         </div>
 
-                        {aiAnswer && (
-                            <div className="bg-yellow-500/5 border border-yellow-500/30 p-3.5 rounded-xl text-xs text-gray-200 leading-relaxed flex items-start gap-2">
-                                <span className="bg-yellow-500 text-black font-black text-[10px] px-1.5 py-0.5 rounded shrink-0 mt-0.5">
-                                    AI
-                                </span>
-                                <p>{aiAnswer}</p>
+                        {askError && (
+                            <div className="bg-red-950/40 border border-red-800/60 text-red-300 px-3 py-2 rounded-xl text-xs">
+                                {askError}
                             </div>
+                        )}
+
+                        {isAskingAi ? (
+                            <div className="bg-yellow-500/5 border border-yellow-500/30 p-3.5 rounded-xl text-xs text-yellow-300 leading-relaxed flex items-center gap-2.5 font-medium">
+                                <span className="w-3.5 h-3.5 border-2 border-yellow-500/30 border-t-yellow-400 rounded-full animate-spin shrink-0" />
+                                <span>השאלה בהמתנה — מעבד את הנתונים, עוד רגע תהיה תשובה...</span>
+                            </div>
+                        ) : (
+                            aiAnswer && (
+                                <div className="bg-yellow-500/5 border border-yellow-500/30 p-3.5 rounded-xl text-xs text-gray-200 leading-relaxed flex items-start gap-2">
+                                    <span className="bg-yellow-500 text-black font-black text-[10px] px-1.5 py-0.5 rounded shrink-0 mt-0.5">
+                                        AI
+                                    </span>
+                                    <p className="whitespace-pre-line">{aiAnswer}</p>
+                                </div>
+                            )
                         )}
                     </form>
                 </div>
@@ -622,57 +736,246 @@ export function CommunityManagerInsights({
             {/* שורה 2: הרשת העולמית + מצב העולם היהודי */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-gray-800 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-xl">
-                    <div>
-                        <h2 className="text-base font-bold text-yellow-400">הרשת העולמית</h2>
-                        <p className="text-xs text-gray-400 mt-0.5">מקרו · מפת העולם היהודי</p>
+                    <div className="flex items-start justify-between gap-2">
+                        <div>
+                            <h2 className="text-base font-bold text-yellow-400">
+                                הרשת העולמית
+                                {selectedMapCategory && (
+                                    <span className="text-white font-normal text-xs mr-2">
+                                        · {CATEGORY_LABELS[selectedMapCategory] || selectedMapCategory}
+                                    </span>
+                                )}
+                            </h2>
+                            <p className="text-xs text-gray-400 mt-0.5">
+                                מקרו · מפת העולם היהודי (לפי מיקום הגרעינים בפועל)
+                            </p>
+                        </div>
+                        {hotspots[0] && (
+                            <span className="bg-yellow-500/10 border border-yellow-500/30 text-yellow-300 text-[11px] font-bold px-2.5 py-1 rounded-lg shrink-0">
+                                מוקד מוביל: {hotspots[0].label} ({hotspots[0].percent}%)
+                            </span>
+                        )}
                     </div>
 
-                    <div className="relative h-28 bg-black/60 border border-gray-800/80 rounded-2xl overflow-hidden flex items-center justify-center">
-                        <div className="grid grid-cols-12 gap-2.5 opacity-85 px-4">
-                            {Array.from({ length: 36 }).map((_, idx) => {
-                                const isBright = [2, 5, 7, 13, 14, 15, 19, 20, 26, 27, 31].includes(idx);
+                    {/* מפת עולם אמיתית עם בועות ריכוז */}
+                    <div className="relative bg-[#07080b] border border-gray-800/90 rounded-2xl overflow-hidden p-2">
+                        <svg
+                            viewBox="0 0 1000 480"
+                            className="w-full h-44 sm:h-48 block"
+                            role="img"
+                            aria-label="מפת ריכוז גרעינים בעולם"
+                        >
+                            {/* קווי רשת עדינים */}
+                            <g stroke="#1c202a" strokeWidth="1" strokeDasharray="3 5">
+                                <line x1="0" y1="120" x2="1000" y2="120" />
+                                <line x1="0" y1="240" x2="1000" y2="240" />
+                                <line x1="0" y1="360" x2="1000" y2="360" />
+                                <line x1="250" y1="0" x2="250" y2="480" />
+                                <line x1="500" y1="0" x2="500" y2="480" />
+                                <line x1="750" y1="0" x2="750" y2="480" />
+                            </g>
+
+                            {/* יבשות מופשטות בהיטל תואם לקואורדינטות */}
+                            <g fill="#191d26" stroke="#2c3342" strokeWidth="1.2" strokeLinejoin="round">
+                                <polygon points="39,51 139,34 236,34 278,62 333,96 314,120 294,135 289,154 278,189 272,182 250,171 231,185 233,209 256,202 269,240 283,247 264,240 244,223 208,206 194,192 175,163 156,137 153,106 125,75 83,69 39,69" />
+                                <polygon points="361,69 383,69 439,21 375,3 328,14" />
+                                <polygon points="283,243 306,233 333,247 361,274 403,295 394,322 383,353 353,391 328,408 311,459 294,453 300,398 303,336 275,291 281,267" />
+                                <polygon points="475,147 475,127 494,127 489,110 506,99 522,89 528,79 517,65 542,38 578,31 586,48 561,69 550,72 567,72 578,69 617,48 661,38 667,103 633,117 606,120 581,134 567,144 553,137 542,120 544,141 533,130 522,123 508,130 486,151" />
+                                <polygon points="486,103 503,99 503,93 494,75 486,75 489,93" />
+                                <polygon points="483,151 528,147 533,161 569,165 590,167 597,189 619,233 642,237 614,281 611,326 592,363 556,394 544,370 533,329 533,291 525,261 506,254 478,257 453,223 464,178" />
+                                <polygon points="575,134 600,134 617,130 639,117 667,103 667,38 750,21 861,27 972,48 944,86 889,96 861,130 839,144 839,171 817,199 800,233 786,267 772,219 744,199 717,247 700,206 672,189 656,185 639,175 664,199 647,219 622,230 597,173 595,167 599,159 600,149 575,147" />
+                                <polygon points="817,350 839,333 864,315 894,312 925,363 917,401 889,405 867,384 819,391" />
+                            </g>
+
+                            {/* מוקדי ריכוז גרעינים אמיתיים */}
+                            {hotspots.map((spot) => {
+                                const { x, y } = projectToMap(spot.lat, spot.lng);
+                                const ratio = spot.count / maxHotspotCount;
+                                const radius = 6 + ratio * 14;
+                                const isSelected = activeHotspot?.id === spot.id;
+                                const hasCommunitySeeds = spot.communityCount > 0;
+
                                 return (
-                                    <span
-                                        key={idx}
-                                        className={`w-1.5 h-1.5 rounded-full ${
-                                            isBright
-                                                ? "bg-yellow-400 shadow-[0_0_8px_#fbbf24]"
-                                                : "bg-yellow-500/25"
+                                    <g
+                                        key={spot.id}
+                                        className="cursor-pointer"
+                                        onMouseEnter={() => setActiveHotspotId(spot.id)}
+                                        onClick={() => setActiveHotspotId(spot.id)}
+                                    >
+                                        <circle
+                                            cx={x}
+                                            cy={y}
+                                            r={radius + (isSelected ? 10 : 6)}
+                                            fill="#fbbf24"
+                                            fillOpacity={isSelected ? 0.25 : 0.14}
+                                        />
+                                        <circle
+                                            cx={x}
+                                            cy={y}
+                                            r={radius}
+                                            fill="#fbbf24"
+                                            fillOpacity={isSelected ? 0.95 : 0.78}
+                                            stroke={hasCommunitySeeds ? "#ffffff" : "#fef08a"}
+                                            strokeWidth={isSelected ? 2.5 : hasCommunitySeeds ? 1.8 : 1}
+                                        />
+                                        {radius >= 11 && (
+                                            <text
+                                                x={x}
+                                                y={y + 4}
+                                                textAnchor="middle"
+                                                fontSize="11"
+                                                fontWeight="900"
+                                                fill="#070709"
+                                                pointerEvents="none"
+                                            >
+                                                {spot.count}
+                                            </text>
+                                        )}
+                                    </g>
+                                );
+                            })}
+                        </svg>
+
+                        {/* פס פירוט למוקד הנבחר */}
+                        <div className="mt-1 px-2.5 py-2 bg-black/70 border border-gray-800/80 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs">
+                            {activeHotspot ? (
+                                <>
+                                    <div className="flex items-center gap-2">
+                                        <span className="w-2 h-2 rounded-full bg-yellow-400 shrink-0" />
+                                        <span className="font-bold text-white">{activeHotspot.label}</span>
+                                        <span className="text-yellow-400 font-bold">
+                                            {activeHotspot.count.toLocaleString()} גרעינים ({activeHotspot.percent}%)
+                                        </span>
+                                    </div>
+                                    {activeHotspot.communityCount > 0 && (
+                                        <span className="text-[11px] text-gray-300">
+                                            מתוכם <strong className="text-white">{activeHotspot.communityCount}</strong> של {communityName}
+                                        </span>
+                                    )}
+                                </>
+                            ) : (
+                                <span className="text-gray-500">
+                                    {selectedMapCategory
+                                        ? `אין עדיין גרעינים עם מיקום בקטגוריית ${CATEGORY_LABELS[selectedMapCategory] || selectedMapCategory}.`
+                                        : "אין עדיין גרעינים עם מיקום במפה."}
+                                </span>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* רשימת מוקדי הריכוז המובילים */}
+                    {hotspots.length > 0 && (
+                        <div className="space-y-1.5">
+                            <div className="text-[11px] text-gray-400 font-bold">
+                                איפה יש הכי הרבה גרעינים
+                                {selectedMapCategory && (
+                                    <span className="text-yellow-400 mr-1">
+                                        ({CATEGORY_LABELS[selectedMapCategory] || selectedMapCategory})
+                                    </span>
+                                )}
+                            </div>
+                            <div className="space-y-1.5">
+                                {hotspots.slice(0, 4).map((spot) => {
+                                    const isSelected = activeHotspot?.id === spot.id;
+                                    return (
+                                        <button
+                                            key={spot.id}
+                                            type="button"
+                                            onClick={() => setActiveHotspotId(spot.id)}
+                                            className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs transition border ${
+                                                isSelected
+                                                    ? "bg-yellow-500/10 border-yellow-500/40"
+                                                    : "bg-black/40 border-gray-800/70 hover:border-gray-700"
+                                            }`}
+                                        >
+                                            <span className="w-28 text-right font-bold text-gray-200 truncate shrink-0">
+                                                {spot.label}
+                                            </span>
+                                            <div className="flex-1 bg-black/70 h-2 rounded-full overflow-hidden border border-gray-800">
+                                                <div
+                                                    className="bg-yellow-400 h-full rounded-full transition-all"
+                                                    style={{ width: `${Math.max(4, spot.percent)}%` }}
+                                                />
+                                            </div>
+                                            <span className="font-mono text-[11px] text-yellow-400 font-bold shrink-0">
+                                                {spot.count} ({spot.percent}%)
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+
+                    {/* סינון לפי קטגוריות + מגמות */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-gray-400 font-bold">
+                                מגמות פעילות בפלטפורמה (לחצי לסינון המפה)
+                            </span>
+                            {selectedMapCategory && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleToggleMapCategory(null)}
+                                    className="text-yellow-400 hover:underline font-bold"
+                                >
+                                    הצג הכל
+                                </button>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                onClick={() => handleToggleMapCategory(null)}
+                                className={`px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                    selectedMapCategory === null
+                                        ? "bg-yellow-500 text-black border-yellow-400 shadow"
+                                        : "bg-black/60 border-gray-800 text-gray-300 hover:border-yellow-500/40"
+                                }`}
+                            >
+                                הכל
+                            </button>
+                            {globalStats.categoryTrends.map((ct) => {
+                                const isActive = selectedMapCategory === ct.category;
+                                return (
+                                    <button
+                                        key={ct.category}
+                                        type="button"
+                                        onClick={() => handleToggleMapCategory(ct.category)}
+                                        className={`px-3 py-1 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                                            isActive
+                                                ? "bg-yellow-500 text-black border-yellow-400 shadow"
+                                                : "bg-black/60 border-gray-800 text-yellow-300 hover:border-yellow-500/40"
                                         }`}
-                                    />
+                                    >
+                                        {CATEGORY_LABELS[ct.category] || ct.category}{" "}
+                                        <span className={isActive ? "text-black" : "text-yellow-400"}>
+                                            {ct.isTrendingUp ? "↑" : "→"}
+                                        </span>
+                                    </button>
                                 );
                             })}
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <div className="text-[11px] text-gray-400 font-bold">מגמות פעילות בפלטפורמה</div>
-                        <div className="flex flex-wrap gap-2">
-                            {globalStats.categoryTrends.map((ct) => (
-                                <span
-                                    key={ct.category}
-                                    className="bg-black/60 border border-gray-800 px-3 py-1 rounded-lg text-xs font-bold text-yellow-300"
-                                >
-                                    {CATEGORY_LABELS[ct.category] || ct.category}{" "}
-                                    <span className="text-yellow-400">{ct.isTrendingUp ? "↑" : "→"}</span>
-                                </span>
-                            ))}
-                        </div>
-                    </div>
-
                     <div className="bg-black/60 border border-gray-800 px-3.5 py-2.5 rounded-xl flex items-center justify-between text-xs">
-                        <span className="text-gray-400">פריסה גלובלית פעילה</span>
+                        <span className="text-gray-400">
+                            {selectedMapCategory
+                                ? `פריסה פעילה · ${CATEGORY_LABELS[selectedMapCategory] || selectedMapCategory}`
+                                : "פריסה גלובלית פעילה"}
+                        </span>
                         <span className="font-bold text-yellow-400">
-                            {globalStats.totalSeeds.toLocaleString()} גרעינים ב-{globalStats.countriesCount} מדינות
+                            {displayedSeedsTotal.toLocaleString()} גרעינים ב-{hotspots.length} מוקדים בעולם
                         </span>
                     </div>
                 </div>
 
+                {/* מצב העולם היהודי — נתונים מדויקים לשנה הנוכחית */}
                 <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/25 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-xl">
                     <div className="flex items-center justify-between">
                         <div>
                             <h2 className="text-base font-bold text-yellow-400">מצב העולם היהודי</h2>
-                            <p className="text-xs text-gray-400 mt-0.5">דוח שנתי מצטבר בפלטפורמה</p>
+                            <p className="text-xs text-gray-400 mt-0.5">סיכום פעילות עולמית לשנת {globalStats.year}</p>
                         </div>
                         <span className="bg-yellow-500/15 border border-yellow-500/40 text-yellow-400 font-black text-base px-3.5 py-1 rounded-xl">
                             {globalStats.year}
@@ -688,7 +991,7 @@ export function CommunityManagerInsights({
                         </div>
                         <div className="bg-black/60 border border-gray-800 p-3.5 rounded-xl">
                             <div className="text-xl font-black text-yellow-400">{globalStats.countriesCount}</div>
-                            <div className="text-[10px] text-gray-400 mt-0.5">מדינות</div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">מדינות בעולם</div>
                         </div>
                         <div className="bg-black/60 border border-gray-800 p-3.5 rounded-xl">
                             <div className="text-xl font-black text-yellow-200">
@@ -700,14 +1003,22 @@ export function CommunityManagerInsights({
 
                     <div className="space-y-2 text-xs bg-black/60 border border-gray-800 p-3.5 rounded-xl">
                         <div className="flex items-center justify-between">
+                            <span className="text-gray-400">גרעינים שנוספו ב-{globalStats.year}</span>
+                            <span className="font-bold text-white">
+                                {(globalStats.seedsThisYear ?? globalStats.totalSeeds).toLocaleString()}
+                            </span>
+                        </div>
+                        <div className="flex items-center justify-between">
                             <span className="text-gray-400">הנושא המוביל</span>
                             <span className="font-bold text-yellow-400">
                                 {CATEGORY_LABELS[globalStats.leadingCategory] || globalStats.leadingCategory}
                             </span>
                         </div>
                         <div className="flex items-center justify-between">
-                            <span className="text-gray-400">צמיחה שנתית</span>
-                            <span className="font-bold text-yellow-300">+{globalStats.annualGrowthPct}%</span>
+                            <span className="text-gray-400">{globalStats.growthLabel || "צמיחה שנתית"}</span>
+                            <span className="font-bold text-yellow-300">
+                                {globalStats.annualGrowthPct > 0 ? `+${globalStats.annualGrowthPct}%` : `${globalStats.annualGrowthPct}%`}
+                            </span>
                         </div>
                     </div>
                 </div>

@@ -1,29 +1,71 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-export const ICON_PATHS = {
-    views: "/img/icons/views.png",
-    saves: "/img/icons/saves.png",
-    shares: "/img/icons/shares.png",
-    website: "/img/icons/website.png",
-    participants: "/img/icons/participants.png",
-    seed: "/img/icons/seed.png",
-    comments: "/img/icons/comments.png",
-    location: "/img/icons/location.png",
-    map: "/img/icons/map.png",
-    analytics: "/img/icons/analytics.png",
-    excel: "/img/icons/excel.png",
-    admin: "/img/icons/admin.png",
-    notifications: "/img/icons/notifications.png",
-    settings: "/img/icons/settings.png",
-    edit: "/img/icons/edit.png",
-    delete: "/img/icons/delete.png",
-    report: "/img/icons/report.png",
-    users: "/img/icons/users.png",
-} as const;
+type IconConfig =
+    | { default: string; active?: string }
+    | null;
 
-export type AppIconName = keyof typeof ICON_PATHS;
+// כל הנתיבים מבוססים על התיקיות שכבר קיימות אצלך ב-public/icons/ui/
+// אייקונים שעדיין אין להם PNG מוגדרים כ-null ומציגים מיד SVG נקי ללא 404
+export const ICON_PATHS: Record<string, IconConfig> = {
+    saves: {
+        default: "/icons/ui/save/default.png",
+        active: "/icons/ui/save/active.png",
+    },
+    comments: {
+        default: "/icons/ui/comments/default.png",
+        active: "/icons/ui/comments/active.png",
+    },
+    location: {
+        default: "/icons/ui/location/default.png",
+        active: "/icons/ui/location/active.png",
+    },
+    map: {
+        default: "/icons/ui/location/default.png",
+        active: "/icons/ui/location/active.png",
+    },
+    participants: {
+        default: "/icons/ui/participants/default.png",
+        active: "/icons/ui/participants/active.png",
+    },
+    seed: {
+        default: "/icons/ui/seed/default.png",
+        active: "/icons/ui/seed/active.png",
+    },
+    views: null,
+    shares: null,
+    website: null,
+    analytics: null,
+    excel: null,
+    admin: null,
+    notifications: null,
+    settings: null,
+    edit: null,
+    delete: null,
+    report: null,
+    users: null,
+};
+
+export type AppIconName =
+    | "views"
+    | "saves"
+    | "shares"
+    | "website"
+    | "participants"
+    | "seed"
+    | "comments"
+    | "location"
+    | "map"
+    | "analytics"
+    | "excel"
+    | "admin"
+    | "notifications"
+    | "settings"
+    | "edit"
+    | "delete"
+    | "report"
+    | "users";
 
 function FallbackSvg({
     name,
@@ -184,6 +226,7 @@ type AppIconProps = {
     size?: number;
     className?: string;
     alt?: string;
+    active?: boolean;
 };
 
 export default function AppIcon({
@@ -191,10 +234,35 @@ export default function AppIcon({
     size = 16,
     className = "",
     alt = "",
+    active = false,
 }: AppIconProps) {
-    const [failed, setFailed] = useState(false);
+    const config = ICON_PATHS[name];
+    const initialSrc = config ? (active && config.active ? config.active : config.default) : null;
 
-    if (failed) {
+    const [src, setSrc] = useState<string | null>(initialSrc);
+    const imgRef = useRef<HTMLImageElement | null>(null);
+
+    useEffect(() => {
+        setSrc(initialSrc);
+    }, [initialSrc]);
+
+    // תופס גם תמונות שנכשלו בטעינה לפני ה-hydration
+    useEffect(() => {
+        const el = imgRef.current;
+        if (el && el.complete && el.naturalWidth === 0) {
+            handleError();
+        }
+    });
+
+    function handleError() {
+        if (config && src === config.active && config.default !== config.active) {
+            setSrc(config.default);
+        } else {
+            setSrc(null);
+        }
+    }
+
+    if (!src) {
         return (
             <FallbackSvg
                 name={name}
@@ -206,13 +274,14 @@ export default function AppIcon({
 
     return (
         <img
-            src={ICON_PATHS[name]}
+            ref={imgRef}
+            src={src}
             alt={alt || name}
             width={size}
             height={size}
             style={{ width: size, height: size }}
             className={`inline-block object-contain shrink-0 ${className}`}
-            onError={() => setFailed(true)}
+            onError={handleError}
         />
     );
 }

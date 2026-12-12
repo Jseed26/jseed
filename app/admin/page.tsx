@@ -104,6 +104,77 @@ function computeCategoryStats(pointsList: any[], startDate: Date, endDate: Date)
     return { stats, totalViews, totalSaves, totalClicks, grandTotalInteractions };
 }
 
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
+    const R = 6371;
+    const dLat = ((lat2 - lat1) * Math.PI) / 180;
+    const dLon = ((lon2 - lon1) * Math.PI) / 180;
+    const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos((lat1 * Math.PI) / 180) *
+            Math.cos((lat2 * Math.PI) / 180) *
+            Math.sin(dLon / 2) *
+            Math.sin(dLon / 2);
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function getWorldRegionLabel(lat: number, lng: number, sampleAddress?: string | null) {
+    if (lat >= 29.4 && lat <= 33.4 && lng >= 34.2 && lng <= 35.9) return "ישראל";
+    if (lat >= 38.5 && lat <= 43.0 && lng >= -76.5 && lng <= -70.0) return "ארה״ב · חוף מזרחי";
+    if (lat >= 24.5 && lat <= 31.0 && lng >= -87.5 && lng <= -79.5) return "ארה״ב · פלורידה";
+    if (lat >= 32.0 && lat <= 42.0 && lng >= -124.5 && lng <= -114.0) return "ארה״ב · חוף מערבי";
+    if (lat >= 25.0 && lat <= 49.0 && lng >= -125.0 && lng <= -66.5) return "ארה״ב";
+    if (lat >= 42.0 && lat <= 70.0 && lng >= -141.0 && lng <= -52.0) return "קנדה";
+    if (lat >= 49.8 && lat <= 59.0 && lng >= -8.5 && lng <= 2.0) return "בריטניה";
+    if (lat >= 42.0 && lat <= 51.2 && lng >= -5.0 && lng <= 8.5) return "צרפת";
+    if (lat >= 47.2 && lat <= 55.1 && lng >= 5.8 && lng <= 15.1) return "גרמניה";
+    if (lat >= 36.0 && lat <= 43.8 && lng >= -9.5 && lng <= 3.5) return "ספרד ופורטוגל";
+    if (lat >= 36.5 && lat <= 47.1 && lng >= 6.6 && lng <= 18.6) return "איטליה";
+    if (lat >= 44.0 && lat <= 54.0 && lng >= 15.0 && lng <= 40.0) return "מזרח אירופה";
+    if (lat >= 35.0 && lat <= 71.0 && lng >= -10.0 && lng <= 40.0) return "אירופה";
+    if (lat >= -55.0 && lat <= -21.5 && lng >= -73.5 && lng <= -53.0) return "ארגנטינה";
+    if (lat >= -34.0 && lat <= 5.5 && lng >= -74.0 && lng <= -34.5) return "ברזיל";
+    if (lat >= -56.0 && lat <= 13.0 && lng >= -82.0 && lng <= -34.0) return "דרום אמריקה";
+    if (lat >= 14.5 && lat <= 32.8 && lng >= -118.5 && lng <= -86.5) return "מקסיקו";
+    if (lat >= -35.0 && lat <= -22.0 && lng >= 16.0 && lng <= 33.0) return "דרום אפריקה";
+    if (lat >= -44.0 && lat <= -10.0 && lng >= 112.0 && lng <= 154.0) return "אוסטרליה";
+    if (lat >= 5.0 && lat <= 55.0 && lng >= 60.0 && lng <= 146.0) return "אסיה";
+
+    if (sampleAddress) {
+        const parts = sampleAddress
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        if (parts.length > 0) return parts[parts.length - 1];
+    }
+    return "אזור נוסף";
+}
+
+function getWorldCountryName(lat: number, lng: number, sampleAddress?: string | null) {
+    if (lat >= 29.4 && lat <= 33.4 && lng >= 34.2 && lng <= 35.9) return "ישראל";
+    if (lat >= 24.5 && lat <= 49.0 && lng >= -125.0 && lng <= -66.5) return "ארה״ב";
+    if (lat >= 42.0 && lat <= 70.0 && lng >= -141.0 && lng <= -52.0) return "קנדה";
+    if (lat >= 49.8 && lat <= 59.0 && lng >= -8.5 && lng <= 2.0) return "בריטניה";
+    if (lat >= 42.0 && lat <= 51.2 && lng >= -5.0 && lng <= 8.5) return "צרפת";
+    if (lat >= 47.2 && lat <= 55.1 && lng >= 5.8 && lng <= 15.1) return "גרמניה";
+    if (lat >= 36.0 && lat <= 43.8 && lng >= -9.5 && lng <= 3.5) return "ספרד ופורטוגל";
+    if (lat >= 36.5 && lat <= 47.1 && lng >= 6.6 && lng <= 18.6) return "איטליה";
+    if (lat >= -55.0 && lat <= -21.5 && lng >= -73.5 && lng <= -53.0) return "ארגנטינה";
+    if (lat >= -34.0 && lat <= 5.5 && lng >= -74.0 && lng <= -34.5) return "ברזיל";
+    if (lat >= 14.5 && lat <= 32.8 && lng >= -118.5 && lng <= -86.5) return "מקסיקו";
+    if (lat >= -35.0 && lat <= -22.0 && lng >= 16.0 && lng <= 33.0) return "דרום אפריקה";
+    if (lat >= -44.0 && lat <= -10.0 && lng >= 112.0 && lng <= 154.0) return "אוסטרליה";
+
+    if (sampleAddress) {
+        const parts = sampleAddress
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+        if (parts.length > 0) return parts[parts.length - 1];
+    }
+    return getWorldRegionLabel(lat, lng, sampleAddress);
+}
+
+
 export default async function AdminDashboard({
     searchParams,
 }: {
@@ -526,24 +597,134 @@ export default async function AdminDashboard({
         }))
         .sort((a, b) => b.total - a.total);
 
-    const recentPointsCount = nonSupportAllTime.filter(
-        (p) => new Date(p.createdAt).getTime() >= sixtyDaysAgoMs
-    ).length;
-    const olderPointsCount = Math.max(1, nonSupportAllTime.length - recentPointsCount);
-    const annualGrowthPct = Math.min(
-        240,
-        Math.max(12, Math.round((recentPointsCount / olderPointsCount) * 100))
+    const currentYear = new Date().getFullYear();
+    const startOfYear = new Date(currentYear, 0, 1);
+
+    const seedsThisYear = nonSupportAllTime.filter(
+        (p) => new Date(p.createdAt) >= startOfYear
     );
+    const seedsBeforeThisYear = nonSupportAllTime.length - seedsThisYear.length;
+
+    const seedsLast30 = nonSupportAllTime.filter(
+        (p) => new Date(p.createdAt).getTime() >= thirtyDaysAgoMs
+    ).length;
+    const seedsBeforeLast30 = nonSupportAllTime.length - seedsLast30;
+
+    let annualGrowthPct = 0;
+    let growthLabel = `צמיחה בשנת ${currentYear}`;
+    if (seedsBeforeThisYear > 0) {
+        annualGrowthPct = Math.round((seedsThisYear.length / seedsBeforeThisYear) * 100);
+    } else {
+        annualGrowthPct =
+            seedsBeforeLast30 > 0
+                ? Math.round((seedsLast30 / seedsBeforeLast30) * 100)
+                : seedsLast30 > 0
+                    ? 100
+                    : 0;
+        growthLabel = "צמיחה ב-30 הימים האחרונים";
+    }
+
+    const interactionsThisYearFromPoints = seedsThisYear.reduce(
+        (sum, p) =>
+            sum + p.allTimeViews + p.allTimeSaves + p.allTimeJoins + p.allTimeShares + p.allTimeClicks,
+        0
+    );
+    const logsThisYearCount = allGlobalLogs.filter(
+        (l) => new Date(l.createdAt) >= startOfYear
+    ).length;
+
+    // קיבוץ גרעינים למוקדים גיאוגרפיים לפי המיקום בפועל על המפה (לכלל הגרעינים ולכל קטגוריה בנפרד)
+    const placedSeeds = nonSupportAllTime.filter((p) => {
+        const lat = Number(p.latitude);
+        const lng = Number(p.longitude);
+        return Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+    });
+
+    const placedCountriesSet = new Set<string>();
+    placedSeeds.forEach((p) => {
+        placedCountriesSet.add(
+            getWorldCountryName(Number(p.latitude), Number(p.longitude), p.address)
+        );
+    });
+
+    const buildMapHotspots = (seedsList: typeof placedSeeds) => {
+        type GeoCluster = {
+            latSum: number;
+            lngSum: number;
+            lat: number;
+            lng: number;
+            count: number;
+            communityCount: number;
+            sampleAddress: string | null;
+        };
+
+        const geoClusters: GeoCluster[] = [];
+
+        seedsList.forEach((p) => {
+            const lat = Number(p.latitude);
+            const lng = Number(p.longitude);
+            const isCurrentComm = Boolean(activeCommunity && p.communityId === activeCommunity.id);
+
+            const existing = geoClusters.find((c) => haversineKm(c.lat, c.lng, lat, lng) <= 250);
+            if (existing) {
+                existing.count += 1;
+                if (isCurrentComm) existing.communityCount += 1;
+                existing.latSum += lat;
+                existing.lngSum += lng;
+                existing.lat = existing.latSum / existing.count;
+                existing.lng = existing.lngSum / existing.count;
+                if (!existing.sampleAddress && p.address) existing.sampleAddress = p.address;
+            } else {
+                geoClusters.push({
+                    latSum: lat,
+                    lngSum: lng,
+                    lat,
+                    lng,
+                    count: 1,
+                    communityCount: isCurrentComm ? 1 : 0,
+                    sampleAddress: p.address || null,
+                });
+            }
+        });
+
+        const totalPlacedCount = Math.max(seedsList.length, 1);
+        return geoClusters
+            .sort((a, b) => b.count - a.count)
+            .map((c, idx) => ({
+                id: `hub-${idx}`,
+                label: getWorldRegionLabel(c.lat, c.lng, c.sampleAddress),
+                lat: Number(c.lat.toFixed(2)),
+                lng: Number(c.lng.toFixed(2)),
+                count: c.count,
+                percent: Math.round((c.count / totalPlacedCount) * 100),
+                communityCount: c.communityCount,
+            }));
+    };
+
+    const mapHotspots = buildMapHotspots(placedSeeds);
+    const mapHotspotsByCategory: Record<string, ReturnType<typeof buildMapHotspots>> = {};
+    const categorySeedCounts: Record<string, number> = {};
+
+    CATEGORY_KEYS.forEach((catKey) => {
+        const catPlaced = placedSeeds.filter((p) => p.category === catKey);
+        mapHotspotsByCategory[catKey] = buildMapHotspots(catPlaced);
+        categorySeedCounts[catKey] = nonSupportAllTime.filter((p) => p.category === catKey).length;
+    });
 
     const macroGlobalStats = {
-        year: new Date().getFullYear(),
-        totalParticipants: totalGlobalParticipants,
-        countriesCount: uniqueGlobalCountries.size,
+        year: currentYear,
+        totalParticipants: Math.max(interactionsThisYearFromPoints, logsThisYearCount),
+        countriesCount: placedCountriesSet.size || uniqueGlobalCountries.size,
         totalSeeds: nonSupportAllTime.length,
-        totalInitiatives: nonSupportAllTime.filter((p) => p.category === "chai").length,
+        seedsThisYear: seedsThisYear.length,
+        totalInitiatives: seedsThisYear.filter((p) => p.category === "chai").length,
         leadingCategory: categoryTrends[0]?.category || "chai",
         annualGrowthPct,
+        growthLabel,
         categoryTrends,
+        mapHotspots,
+        mapHotspotsByCategory,
+        categorySeedCounts,
     };
 
     // ================= גרף יומי =================
@@ -1542,6 +1723,7 @@ export default async function AdminDashboard({
                         </div>
 
                         <CommunityManagerInsights
+                            key={activeCommunity.id}
                             communityId={activeCommunity.id}
                             communityName={activeCommunity.name}
                             totals={{
