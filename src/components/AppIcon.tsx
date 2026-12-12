@@ -34,8 +34,12 @@ export const ICON_PATHS: Record<string, IconConfig> = {
         active: "/icons/ui/seed/active.png",
     },
     views: null,
-    shares: null,
-    website: null,
+    shares: {
+        default: "/icons/ui/shares/default.png",
+    },
+    website: {
+        default: "/icons/ui/website/default.png",
+    }, 
     analytics: null,
     excel: null,
     admin: null,

@@ -173,17 +173,7 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                     >
                         ערוך קהילה
                     </button>
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setDeleteError(null);
-                            setIsDeleteOpen(true);
-                        }}
-                        className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-xl font-bold transition"
-                        title="מחק קהילה"
-                    >
-                        מחק קהילה
-                    </button>
+                    
                 </div>
             </div>
 

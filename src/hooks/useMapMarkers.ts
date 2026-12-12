@@ -49,7 +49,7 @@ function updateGroupedIconElement(
 ) {
   const iconUrl =
     category === "chai_support"
-      ? "/icons/categories/chai_support/default.png"
+      ? "/icons/ui/participants/default.png"
       : `/icons/categories/${category}/${isViewed ? "viewed" : "default"}.png`;
 
   let baseSize = 16;
@@ -220,7 +220,7 @@ export function useMapMarkers({
       container.innerHTML = `
           <div dir="${isHe ? "rtl" : "ltr"}" style="width: 100%; text-align: center; padding: 15px 5px;">
             <div style="background: rgba(251, 191, 36, 0.1); display: inline-flex; padding: 14px; border-radius: 50%; margin-bottom: 12px; border: 1px solid rgba(251,191,36,0.3);">
-                <img src="/icons/categories/chai_support/default.png" alt="Support" style="width: 34px; height: 34px; object-fit: contain;" />
+                <img src="/icons/ui/participants/default.png" alt="Support" style="width: 34px; height: 34px; object-fit: contain;" />
             </div>
             <h3 style="font-size: 15px; font-weight: bold; color: #fbbf24; margin-bottom: 6px;">
                 ${isHe ? "גם אני השתתפתי ביוזמה:" : "I also participated in:"}
@@ -434,10 +434,18 @@ export function useMapMarkers({
               : ""
           }
           <button class="native-share-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; padding: 0;" title="${t.shareTip}">
-            <img src="${ICON_PATHS.shares}" alt="Share" class="share-icon-img" style="width: 18px; height: 18px; object-fit: contain;" />
+            ${
+              ICON_PATHS.shares?.default
+                ? `<img src="${ICON_PATHS.shares.default}" alt="Share" class="share-icon-img" style="width: 18px; height: 18px; object-fit: contain;" />`
+                : shareFallbackSvg
+            }
           </button>
           <button class="report-btn" style="background: none; border: none; cursor: pointer; display: flex; align-items: center; padding: 0;" title="${t.reportTip}">
-            <img src="${ICON_PATHS.report}" alt="Report" class="report-icon-img" style="width: 18px; height: 18px; object-fit: contain;" />
+            ${
+              ICON_PATHS.report?.default
+                ? `<img src="${ICON_PATHS.report.default}" alt="Report" class="report-icon-img" style="width: 18px; height: 18px; object-fit: contain;" />`
+                : reportFallbackSvg
+            }
           </button>
         </div>
       </div>
