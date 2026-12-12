@@ -414,7 +414,7 @@ export default function Home() {
                       }}
                       className={`p-3 text-sm font-bold text-white border-b border-gray-700 hover:bg-gray-800 transition flex justify-between items-center text-${lang === "he" ? "right" : "left"}`}
                     >
-                      <span>🌍 {t.allChai[lang]}</span>
+                      <span>{t.allChai[lang]}</span>
                       {!searchQuery && isActive && <span className="text-yellow-500 text-xs">✓</span>}
                     </button>
 
@@ -426,10 +426,10 @@ export default function Home() {
                             <button
                               type="button"
                               onClick={() => setExpandedCommunityId(isExpanded ? null : comm.id)}
-                              className="w-full p-3 text-sm font-bold text-yellow-300 bg-gray-800/40 hover:bg-gray-800 transition flex justify-between items-center"
+                              className="w-full p-3 text-sm font-bold text-yellow-300 bg-gray-800/40 hover:bg-gray-800 transition flex justify-between items-center gap-2"
                             >
                               <span className="truncate">
-                                🏘️ {lang === "he" ? comm.name : (comm.name_en || comm.name)}
+                                {lang === "he" ? comm.name : (comm.name_en || comm.name)}
                               </span>
                               <span className="flex items-center gap-1.5 shrink-0">
                                 <span className="text-[10px] bg-gray-700 text-gray-300 px-1.5 py-0.5 rounded-full">

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import AppIcon from "@/src/components/AppIcon";
 import { AdminExcelExportInput, exportAdminDashboardToExcel } from "@/src/lib/exportExcel";
 
@@ -16,6 +17,7 @@ type CommunityCardProps = {
         id: number;
         name: string;
         name_en?: string | null;
+        description?: string | null;
         isPublic: boolean;
         membersCount: number;
         pointsCount: number;
@@ -38,7 +40,22 @@ const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function CommunityCodesCard({ community }: CommunityCardProps) {
+    const router = useRouter();
     const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+    // Edit Modal State
+    const [isEditOpen, setIsEditOpen] = useState(false);
+    const [editName, setEditName] = useState(community.name);
+    const [editNameEn, setEditNameEn] = useState(community.name_en || "");
+    const [editDescription, setEditDescription] = useState(community.description || "");
+    const [editIsPublic, setEditIsPublic] = useState(community.isPublic);
+    const [isSavingEdit, setIsSavingEdit] = useState(false);
+    const [editError, setEditError] = useState<string | null>(null);
+
+    // Delete Confirmation Modal State
+    const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
 
     function handleCopy(code: string) {
         navigator.clipboard.writeText(code);
@@ -46,25 +63,118 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
         setTimeout(() => setCopiedCode(null), 1800);
     }
 
+    function openEditModal() {
+        setEditName(community.name);
+        setEditNameEn(community.name_en || "");
+        setEditDescription(community.description || "");
+        setEditIsPublic(community.isPublic);
+        setEditError(null);
+        setIsEditOpen(true);
+    }
+
+    async function handleSaveEdit(e: React.FormEvent) {
+        e.preventDefault();
+        if (!editName.trim() || isSavingEdit) return;
+
+        setIsSavingEdit(true);
+        setEditError(null);
+
+        try {
+            const res = await fetch(`/api/communities/${community.id}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    name: editName.trim(),
+                    name_en: editNameEn.trim() || null,
+                    description: editDescription.trim() || null,
+                    isPublic: editIsPublic,
+                }),
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setEditError(data.error || "שגיאה בעדכון הקהילה");
+            } else {
+                setIsEditOpen(false);
+                router.refresh();
+            }
+        } catch {
+            setEditError("שגיאת תקשורת");
+        } finally {
+            setIsSavingEdit(false);
+        }
+    }
+
+    async function handleConfirmDelete() {
+        if (isDeleting) return;
+
+        setIsDeleting(true);
+        setDeleteError(null);
+
+        try {
+            const res = await fetch(`/api/communities/${community.id}`, {
+                method: "DELETE",
+            });
+
+            const data = await res.json();
+            if (!res.ok) {
+                setDeleteError(data.error || "שגיאה במחיקת הקהילה");
+            } else {
+                window.location.href = "/admin";
+            }
+        } catch {
+            setDeleteError("שגיאת תקשורת");
+        } finally {
+            setIsDeleting(false);
+        }
+    }
+
     return (
         <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                    <h2 className="text-xl font-bold text-yellow-400 flex items-center gap-2">
-                        <span>🏘️ {community.name}</span>
+                    <h2 className="text-xl font-bold text-yellow-400 flex flex-wrap items-center gap-2">
+                        <span>{community.name}</span>
                         <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-gray-800 text-gray-300 font-normal">
-                            {community.isPublic ? "🌐 גלויה לכולם" : "🔒 פרטית לחברים"}
+                            {community.isPublic ? "גלויה לכולם" : "פרטית לחברים"}
                         </span>
                     </h2>
                     {community.name_en && <p className="text-xs text-gray-500 mt-0.5">{community.name_en}</p>}
+                    {community.description && (
+                        <p className="text-xs text-gray-400 mt-1">{community.description}</p>
+                    )}
                 </div>
-                <div className="flex items-center gap-3 text-xs text-gray-300">
-                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl">
-                        👥 <strong className="text-white">{community.membersCount}</strong> חברים
+
+                <div className="flex flex-wrap items-center gap-2.5 text-xs text-gray-300">
+                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5">
+                        <AppIcon name="users" size={13} className="text-gray-400" />
+                        <strong className="text-white">{community.membersCount}</strong> חברים
                     </span>
-                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl">
-                        🌱 <strong className="text-yellow-400">{community.pointsCount}</strong> גרעינים
+                    <span className="bg-black/50 border border-gray-800 px-3 py-1.5 rounded-xl inline-flex items-center gap-1.5">
+                        <AppIcon name="seed" size={13} className="text-yellow-400" />
+                        <strong className="text-yellow-400">{community.pointsCount}</strong> גרעינים
                     </span>
+                    <button
+                        type="button"
+                        onClick={openEditModal}
+                        className="bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 px-3 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5"
+                        title="ערוך פרטי קהילה"
+                    >
+                        <AppIcon name="edit" size={13} />
+                        <span>ערוך קהילה</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setDeleteError(null);
+                            setIsDeleteOpen(true);
+                        }}
+                        className="bg-red-950/40 hover:bg-red-900/60 border border-red-800/60 text-red-400 px-3 py-1.5 rounded-xl font-bold transition inline-flex items-center gap-1.5"
+                        title="מחק קהילה"
+                    >
+                        <AppIcon name="delete" size={13} />
+                        <span>מחק קהילה</span>
+                    </button>
                 </div>
             </div>
 
@@ -91,7 +201,7 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                                         onClick={() => handleCopy(ic.code)}
                                         className="text-[11px] bg-gray-800 hover:bg-gray-700 text-yellow-400 px-2.5 py-1 rounded-lg font-bold transition"
                                     >
-                                        {isCopied ? "✓ הועתק" : "העתק"}
+                                        {isCopied ? "הועתק" : "העתק"}
                                     </button>
                                 </div>
                             </div>
@@ -100,6 +210,132 @@ export function CommunityCodesCard({ community }: CommunityCardProps) {
                 </div>
             ) : (
                 <p className="text-xs text-gray-500">לא מוגדרים קודי גישה פעילים לקהילה זו.</p>
+            )}
+
+            {/* מודאל עריכת קהילה */}
+            {isEditOpen && (
+                <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#141418] border border-yellow-500/40 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+                        <div className="flex items-center justify-between border-b border-gray-800 pb-3">
+                            <h3 className="text-lg font-bold text-yellow-400">עריכת קהילה</h3>
+                            <button
+                                type="button"
+                                onClick={() => setIsEditOpen(false)}
+                                className="text-gray-400 hover:text-white text-sm px-2 py-1"
+                            >
+                                ✕
+                            </button>
+                        </div>
+
+                        <form onSubmit={handleSaveEdit} className="space-y-3">
+                            <div>
+                                <label className="block text-xs text-gray-400 mb-1">שם הקהילה בעברית *</label>
+                                <input
+                                    type="text"
+                                    required
+                                    value={editName}
+                                    onChange={(e) => setEditName(e.target.value)}
+                                    className="w-full bg-black/80 border border-gray-700 p-2.5 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs text-gray-400 mb-1">שם באנגלית</label>
+                                <input
+                                    type="text"
+                                    value={editNameEn}
+                                    onChange={(e) => setEditNameEn(e.target.value)}
+                                    className="w-full bg-black/80 border border-gray-700 p-2.5 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-xs text-gray-400 mb-1">תיאור (אופציונלי)</label>
+                                <textarea
+                                    rows={3}
+                                    value={editDescription}
+                                    onChange={(e) => setEditDescription(e.target.value)}
+                                    className="w-full bg-black/80 border border-gray-700 p-2.5 rounded-xl text-white text-sm focus:outline-none focus:border-yellow-500 resize-none"
+                                />
+                            </div>
+
+                            <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer select-none pt-1">
+                                <input
+                                    type="checkbox"
+                                    checked={editIsPublic}
+                                    onChange={(e) => setEditIsPublic(e.target.checked)}
+                                    className="w-4 h-4 accent-yellow-500 rounded"
+                                />
+                                <span>קהילה גלויה לכולם במפה</span>
+                            </label>
+
+                            {editError && <p className="text-xs text-red-400 font-bold">{editError}</p>}
+
+                            <div className="flex gap-2.5 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setIsEditOpen(false)}
+                                    disabled={isSavingEdit}
+                                    className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-200 py-2.5 rounded-xl text-sm font-bold transition disabled:opacity-50"
+                                >
+                                    ביטול
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={isSavingEdit || !editName.trim()}
+                                    className="flex-1 bg-yellow-500 hover:bg-yellow-400 text-black py-2.5 rounded-xl text-sm font-extrabold transition disabled:opacity-50"
+                                >
+                                    {isSavingEdit ? "שומר..." : "שמור שינויים"}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
+
+            {/* מודאל אישור מחיקת קהילה */}
+            {isDeleteOpen && (
+                <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                    <div className="bg-[#141418] border border-red-800/60 rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4 text-center">
+                        <div className="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 flex items-center justify-center mx-auto">
+                            <AppIcon name="delete" size={22} className="text-red-400" />
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <h3 className="text-lg font-extrabold text-white">
+                                למחוק את קהילת &quot;{community.name}&quot;?
+                            </h3>
+                            <p className="text-xs text-gray-400 leading-relaxed">
+                                פעולה זו תמחק את הקהילה, את קודי הגישה ואת שיוך החברים אליה.
+                                <br />
+                                <strong className="text-yellow-400">
+                                    כל הגרעינים שהועלו יישארו על המפה כגרעינים כלליים.
+                                </strong>
+                            </p>
+                        </div>
+
+                        {deleteError && <p className="text-xs text-red-400 font-bold">{deleteError}</p>}
+
+                        <div className="flex gap-2.5 pt-2">
+                            <button
+                                type="button"
+                                onClick={() => setIsDeleteOpen(false)}
+                                disabled={isDeleting}
+                                className="flex-1 bg-gray-800 hover:bg-gray-700 text-gray-200 py-2.5 rounded-xl text-sm font-bold transition disabled:opacity-50"
+                            >
+                                ביטול
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleConfirmDelete}
+                                disabled={isDeleting}
+                                className="flex-1 bg-red-600 hover:bg-red-500 text-white py-2.5 rounded-xl text-sm font-extrabold transition disabled:opacity-50"
+                            >
+                                {isDeleting ? "מוחק..." : "כן, מחק קהילה"}
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );
@@ -238,18 +474,18 @@ export function CommunityManagerInsights({
     }
 
     function handleShareTransparentReport() {
-        const reportText = `📊 דוח שקיפות והשפעה — קהילת ${communityName} ב-JSeed\n👁️ צפיות: ${totals.views}\n⭐ שמירות: ${totals.saves}\n📤 שיתופים: ${totals.shares}\n🔗 כניסות לאתר: ${totals.clicks}\n🤝 השתתפויות: ${totals.joins}\n🌱 יצרו גרעין: ${totals.createdSeeds}${totalBudget > 0
-                ? `\n💰 תקציב מצטבר: ₪${totalBudget.toLocaleString()} (₪${costPerParticipant} לכל אינטראקציה)`
+        const reportText = `דוח שקיפות והשפעה — קהילת ${communityName} ב-JSeed\nצפיות: ${totals.views}\nשמירות: ${totals.saves}\nשיתופים: ${totals.shares}\nכניסות לאתר: ${totals.clicks}\nהשתתפויות: ${totals.joins}\nיצרו גרעין: ${totals.createdSeeds}${
+            totalBudget > 0
+                ? `\nתקציב מצטבר: ₪${totalBudget.toLocaleString()} (₪${costPerParticipant} לכל אינטראקציה)`
                 : ""
-            }`;
+        }`;
         if (navigator.share) {
-            navigator.share({ title: `דוח JSeed - ${communityName}`, text: reportText }).catch(() => { });
+            navigator.share({ title: `דוח JSeed - ${communityName}`, text: reportText }).catch(() => {});
         } else {
             navigator.clipboard.writeText(reportText);
             alert("דוח השקיפות הועתק ללוח!");
         }
     }
-
 
     return (
         <div className="space-y-6">
@@ -258,7 +494,7 @@ export function CommunityManagerInsights({
                 <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-xl">
                     <div className="flex items-start justify-between gap-2">
                         <div>
-                            <h2 className="text-base font-bold text-yellow-400">✨ תובנות חכמות</h2>
+                            <h2 className="text-base font-bold text-yellow-400">תובנות חכמות</h2>
                             <p className="text-xs text-gray-400">סיכום שבועי לקהילת {communityName} · שאלה חופשית</p>
                         </div>
                         <button
@@ -267,7 +503,7 @@ export function CommunityManagerInsights({
                             disabled={isLoadingInsight}
                             className="bg-yellow-500/10 hover:bg-yellow-500/20 border border-yellow-500/40 text-yellow-400 px-3 py-1.5 rounded-xl text-xs font-bold transition disabled:opacity-50"
                         >
-                            {isLoadingInsight ? "מנתח..." : "✨ הפק תובנה"}
+                            {isLoadingInsight ? "מנתח..." : "הפק תובנה"}
                         </button>
                     </div>
 
@@ -313,7 +549,7 @@ export function CommunityManagerInsights({
                 <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/30 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-xl">
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                         <div>
-                            <h2 className="text-base font-bold text-yellow-400">💰 עלות מול השפעה</h2>
+                            <h2 className="text-base font-bold text-yellow-400">עלות מול השפעה</h2>
                             <p className="text-xs text-gray-400">ROI לתורמים וניהול תקציב הקהילה</p>
                         </div>
                         {pointsState.length > 0 && (
@@ -391,7 +627,7 @@ export function CommunityManagerInsights({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-gray-800 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-xl">
                     <div>
-                        <h2 className="text-base font-bold text-yellow-400">🌐 הרשת העולמית</h2>
+                        <h2 className="text-base font-bold text-yellow-400">הרשת העולמית</h2>
                         <p className="text-xs text-gray-400 mt-0.5">מקרו · מפת העולם היהודי</p>
                     </div>
 
@@ -402,10 +638,11 @@ export function CommunityManagerInsights({
                                 return (
                                     <span
                                         key={idx}
-                                        className={`w-1.5 h-1.5 rounded-full ${isBright
+                                        className={`w-1.5 h-1.5 rounded-full ${
+                                            isBright
                                                 ? "bg-yellow-400 shadow-[0_0_8px_#fbbf24]"
                                                 : "bg-yellow-500/25"
-                                            }`}
+                                        }`}
                                     />
                                 );
                             })}
@@ -438,7 +675,7 @@ export function CommunityManagerInsights({
                 <div className="bg-gradient-to-b from-[#141418] to-[#0c0c0f] border border-yellow-500/25 rounded-2xl p-6 flex flex-col justify-between space-y-4 shadow-xl">
                     <div className="flex items-center justify-between">
                         <div>
-                            <h2 className="text-base font-bold text-yellow-400">✡️ מצב העולם היהודי</h2>
+                            <h2 className="text-base font-bold text-yellow-400">מצב העולם היהודי</h2>
                             <p className="text-xs text-gray-400 mt-0.5">דוח שנתי מצטבר בפלטפורמה</p>
                         </div>
                         <span className="bg-yellow-500/15 border border-yellow-500/40 text-yellow-400 font-black text-base px-3.5 py-1 rounded-xl">
