@@ -64,7 +64,7 @@ export default function RootLayout({
           <TimeTracker />
           {children}
           <InstallPrompt />
-          {/* <SecurityShield /> */}
+          <SecurityShield />
           <Analytics />
         </Providers>
       </body>
